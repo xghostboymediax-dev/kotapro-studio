@@ -91,6 +91,23 @@ class Compositor {
     doc.activeLayerIndex = index - 1;
   }
 
+  static void mergeVisible(KotaDocument doc) {
+    final visible = doc.layers.where((l) => l.visible).toList();
+    if (visible.length <= 1) {
+      return;
+    }
+    final flat = composite(doc);
+    final merged = KotaLayer(
+      name: 'Merged',
+      width: doc.width,
+      height: doc.height,
+      pixels: flat.pixels,
+    );
+    doc.layers.removeWhere((l) => l.visible);
+    doc.layers.add(merged);
+    doc.activeLayerIndex = doc.layers.length - 1;
+  }
+
   static void flatten(KotaDocument doc) {
     final flat = composite(doc);
     doc.layers

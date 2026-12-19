@@ -4,9 +4,10 @@ import '../../models/layer_style.dart';
 import '../../state/editor_controller.dart';
 
 class StylesPanel extends StatelessWidget {
-  const StylesPanel({super.key, required this.controller});
+  const StylesPanel({super.key, required this.controller, this.onOpenDialog});
 
   final EditorController controller;
+  final VoidCallback? onOpenDialog;
 
   @override
   Widget build(BuildContext context) {
@@ -14,9 +15,14 @@ class StylesPanel extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
-          padding: EdgeInsets.all(12),
-          child: Text('Layer Styles — drag to reorder. Renderer follows this stack.'),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              const Expanded(child: Text('Layer Styles — drag to reorder. Renderer follows this stack.')),
+              TextButton(onPressed: onOpenDialog, child: const Text('fx')),
+            ],
+          ),
         ),
         Expanded(
           child: ReorderableListView.builder(

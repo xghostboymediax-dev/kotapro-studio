@@ -39,9 +39,10 @@ class _BrushesPanelState extends State<BrushesPanel> {
           ),
         ),
         SizedBox(
-          height: 40,
+          height: 44,
           child: ListView(
             scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
             children: [
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -81,8 +82,8 @@ class _BrushesPanelState extends State<BrushesPanel> {
               return ListTile(
                 dense: true,
                 selected: c.selectedBrushId == preset.id,
-                title: Text(preset.name),
-                subtitle: Text(preset.category),
+                title: Text(preset.name, overflow: TextOverflow.ellipsis),
+                subtitle: Text(preset.category, overflow: TextOverflow.ellipsis),
                 trailing: IconButton(
                   icon: Icon(fav ? Icons.star : Icons.star_border),
                   onPressed: () {
@@ -120,18 +121,21 @@ class _BrushesPanelState extends State<BrushesPanel> {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.all(8),
-      child: Column(
-        children: [
-          row('Size', c.brush.size, 1, 128, (v) => c.brush.size = v),
-          row('Opacity', c.brush.opacity, 0.05, 1, (v) => c.brush.opacity = v),
-          row('Flow', c.brush.flow, 0.05, 1, (v) => c.brush.flow = v),
-          row('Hardness', c.brush.hardness, 0, 1, (v) => c.brush.hardness = v),
-          row('Spacing', c.brush.spacing, 0.04, 1.5, (v) => c.brush.spacing = v),
-          row('Scatter', c.brush.scatter, 0, 1, (v) => c.brush.scatter = v),
-          row('Stabilize', c.brush.stabilizer, 0, 0.9, (v) => c.brush.stabilizer = v),
-        ],
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 220),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          children: [
+            row('Size', c.brush.size, 1, 128, (v) => c.brush.size = v),
+            row('Opacity', c.brush.opacity, 0.05, 1, (v) => c.brush.opacity = v),
+            row('Flow', c.brush.flow, 0.05, 1, (v) => c.brush.flow = v),
+            row('Hardness', c.brush.hardness, 0, 1, (v) => c.brush.hardness = v),
+            row('Spacing', c.brush.spacing, 0.04, 1.5, (v) => c.brush.spacing = v),
+            row('Scatter', c.brush.scatter, 0, 1, (v) => c.brush.scatter = v),
+            row('Stabilize', c.brush.stabilizer, 0, 0.9, (v) => c.brush.stabilizer = v),
+          ],
+        ),
       ),
     );
   }

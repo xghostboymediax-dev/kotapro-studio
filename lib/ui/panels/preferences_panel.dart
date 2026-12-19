@@ -16,21 +16,33 @@ class PreferencesPanel extends StatelessWidget {
     return AlertDialog(
       title: const Text('Preferences'),
       content: SizedBox(
-        width: 420,
+        width: 480,
         child: ListView(
           shrinkWrap: true,
           children: [
             const Text('Theme'),
-            SegmentedButton<KotaThemeKind>(
-              segments: const [
-                ButtonSegment(value: KotaThemeKind.dark, label: Text('Dark')),
-                ButtonSegment(value: KotaThemeKind.light, label: Text('Classic Light')),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ChoiceChip(
+                  label: const Text('Dark Mode'),
+                  selected: prefs.theme == KotaThemeKind.dark,
+                  onSelected: (_) {
+                    prefs.theme = KotaThemeKind.dark;
+                    prefs.persist();
+                  },
+                ),
+                ChoiceChip(
+                  label: const Text('Classic Light'),
+                  selected: prefs.theme == KotaThemeKind.light,
+                  onSelected: (_) {
+                    prefs.theme = KotaThemeKind.light;
+                    prefs.persist();
+                  },
+                ),
               ],
-              selected: {prefs.theme},
-              onSelectionChanged: (v) {
-                prefs.theme = v.first;
-                prefs.persist();
-              },
             ),
             const SizedBox(height: 12),
             const Text('Default mode'),
@@ -69,6 +81,41 @@ class PreferencesPanel extends StatelessWidget {
                 prefs.persist();
               },
             ),
+            const Text('Canvas / Performance'),
+            if (!kKpLite)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Lite memory-saver'),
+                subtitle: const Text('Use Lite canvas, undo, and cache limits on desktop'),
+                value: prefs.memorySaver,
+                onChanged: (v) {
+                  prefs.memorySaver = v;
+                  prefs.persist();
+                },
+              ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Brush cursor'),
+              value: prefs.brushCursor,
+              onChanged: (v) {
+                prefs.brushCursor = v;
+                prefs.persist();
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pressure sensitivity'),
+              value: prefs.pressureSensitivity,
+              onChanged: (v) {
+                prefs.pressureSensitivity = v;
+                prefs.persist();
+              },
+            ),
+            const ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('Default save format'),
+              subtitle: Text('.kdp KotaPro Document'),
+            ),
             const Text('Accent'),
             Wrap(
               spacing: 8,
@@ -84,20 +131,16 @@ class PreferencesPanel extends StatelessWidget {
                   )
                   .toList(),
             ),
-            if (!kKpLite)
-              SwitchListTile(
-                title: const Text('Lite memory-saver'),
-                subtitle: const Text('Use Lite canvas, undo, and cache limits on desktop'),
-                value: prefs.memorySaver,
-                onChanged: (v) {
-                  prefs.memorySaver = v;
-                  prefs.persist();
-                },
-              ),
           ],
         ),
       ),
       actions: [
+        TextButton(
+          onPressed: () {
+            prefs.resetDefaults();
+          },
+          child: const Text('Reset Defaults'),
+        ),
         TextButton(onPressed: onClose, child: const Text('Close')),
       ],
     );

@@ -94,14 +94,18 @@ class ModeSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<WorkspaceMode>(
-      segments: const [
-        ButtonSegment(value: WorkspaceMode.simple, label: Text('Simple')),
-        ButtonSegment(value: WorkspaceMode.studio, label: Text('Studio')),
-        ButtonSegment(value: WorkspaceMode.photo, label: Text('Photo')),
-      ],
-      selected: {controller.workspace},
-      onSelectionChanged: (v) => controller.setWorkspace(v.first),
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: SegmentedButton<WorkspaceMode>(
+        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        segments: const [
+          ButtonSegment(value: WorkspaceMode.simple, label: Text('Simple')),
+          ButtonSegment(value: WorkspaceMode.studio, label: Text('Studio')),
+          ButtonSegment(value: WorkspaceMode.photo, label: Text('Photo')),
+        ],
+        selected: {controller.workspace},
+        onSelectionChanged: (v) => controller.setWorkspace(v.first),
+      ),
     );
   }
 }

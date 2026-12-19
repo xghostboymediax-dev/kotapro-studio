@@ -59,6 +59,7 @@ class KotaLayer {
     this.kind = LayerKind.raster,
     List<VectorPrimitive>? vectors,
     this.text,
+    this.transformOrigin,
   })  : id = id ?? const Uuid().v4(),
         pixels = pixels ?? Uint8List(width * height * 4),
         styles = styles ?? LayerStyle.defaultStack(),
@@ -66,8 +67,8 @@ class KotaLayer {
 
   final String id;
   String name;
-  final int width;
-  final int height;
+  int width;
+  int height;
   Uint8List pixels;
   bool visible;
   bool locked;
@@ -79,6 +80,7 @@ class KotaLayer {
   LayerKind kind;
   List<VectorPrimitive> vectors;
   String? text;
+  Uint8List? transformOrigin;
 
   KotaLayer duplicate({String? name}) {
     return KotaLayer(
@@ -106,6 +108,7 @@ class KotaLayer {
           )
           .toList(),
       text: text,
+      transformOrigin: transformOrigin == null ? null : Uint8List.fromList(transformOrigin!),
     );
   }
 

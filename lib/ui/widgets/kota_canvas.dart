@@ -15,10 +15,9 @@ class KotaCanvas extends StatefulWidget {
 }
 
 class _KotaCanvasState extends State<KotaCanvas> {
-  double _scale = 1;
-  Offset _pan = Offset.zero;
-
   EditorController get c => widget.controller;
+  double get _scale => c.viewScale;
+  Offset get _pan => c.viewPan;
 
   Offset _toDoc(Offset local, Size size) {
     final docW = c.document.width.toDouble();
@@ -41,20 +40,21 @@ class _KotaCanvasState extends State<KotaCanvas> {
         return Listener(
           onPointerDown: (e) {
             final p = _toDoc(e.localPosition, size);
-            c.beginStroke(StrokePoint(p.dx, p.dy, pressure: e.pressure == 0 ? 1 : e.pressure, tilt: e.tilt));
+            final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
+            c.beginStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
           onPointerMove: (e) {
             final p = _toDoc(e.localPosition, size);
-            c.extendStroke(StrokePoint(p.dx, p.dy, pressure: e.pressure == 0 ? 1 : e.pressure, tilt: e.tilt));
+            final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
+            c.extendStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
           onPointerUp: (_) => c.endStroke(),
           child: GestureDetector(
             onScaleUpdate: (details) {
               if (details.pointerCount >= 2) {
-                setState(() {
-                  _scale = (_scale * details.scale).clamp(0.2, 8);
-                  _pan += details.focalPointDelta;
-                });
+                c.viewScale = (c.viewScale * details.scale).clamp(0.2, 8);
+                c.viewPan += details.focalPointDelta;
+                c.touch();
               }
             },
             child: CustomPaint(

@@ -4,18 +4,18 @@ import 'package:material_ui/material_ui.dart';
 import '../core/brand.dart';
 import '../core/kp_limits.dart';
 import '../core/prefs/app_prefs.dart';
-import '../io/image_codec.dart';
 import '../models/tools.dart';
 import '../state/editor_controller.dart';
+import 'dialogs/layer_style_dialog.dart';
 import 'panels/animation_panel.dart';
 import 'panels/brushes_panel.dart';
 import 'panels/layers_panel.dart';
 import 'panels/photo_panel.dart';
-import 'panels/preferences_panel.dart';
 import 'panels/reference_3d.dart';
 import 'panels/styles_panel.dart';
 import 'widgets/file_drop_region.dart';
 import 'widgets/kota_canvas.dart';
+import 'widgets/ps_menu_bar.dart';
 import 'widgets/tool_rail.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -29,7 +29,6 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   int studioTab = 0;
-  bool showTimeline = false;
 
   EditorController get c => widget.controller;
 
@@ -73,6 +72,8 @@ class _EditorScreenState extends State<EditorScreen> {
       ],
     );
 
+    final sidePanel = _studioSidePanel();
+
     final body = photo
         ? Row(
             children: [
@@ -96,38 +97,11 @@ class _EditorScreenState extends State<EditorScreen> {
                     child: Column(
                       children: [
                         Expanded(child: canvas),
-                        if (showTimeline) SizedBox(height: 180, child: AnimationPanel(controller: c)),
+                        if (c.showTimeline) SizedBox(height: 180, child: AnimationPanel(controller: c)),
                       ],
                     ),
                   ),
-                  SizedBox(
-                    width: 300,
-                    child: Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Wrap(
-                            spacing: 4,
-                            children: [
-                              ChoiceChip(label: const Text('Layers'), selected: studioTab == 0, onSelected: (_) => setState(() => studioTab = 0)),
-                              ChoiceChip(label: const Text('Brushes'), selected: studioTab == 1, onSelected: (_) => setState(() => studioTab = 1)),
-                              ChoiceChip(label: const Text('Styles'), selected: studioTab == 2, onSelected: (_) => setState(() => studioTab = 2)),
-                              ChoiceChip(label: const Text('Photo'), selected: studioTab == 3, onSelected: (_) => setState(() => studioTab = 3)),
-                            ],
-                          ),
-                        ),
-                        Expanded(
-                          child: studioTab == 0
-                              ? LayersPanel(controller: c)
-                              : studioTab == 1
-                                  ? BrushesPanel(controller: c)
-                                  : studioTab == 2
-                                      ? StylesPanel(controller: c)
-                                      : PhotoPanel(controller: c),
-                        ),
-                      ],
-                    ),
-                  ),
+                  if (sidePanel != null) SizedBox(width: 300, child: sidePanel),
                   if (c.prefs.toolbarSide == ToolbarSide.right) rail,
                 ],
               );
@@ -136,82 +110,29 @@ class _EditorScreenState extends State<EditorScreen> {
       bindings: <ShortcutActivator, VoidCallback>{
         const SingleActivator(LogicalKeyboardKey.keyZ, control: true): c.undoOnce,
         const SingleActivator(LogicalKeyboardKey.keyZ, meta: true): c.undoOnce,
+        const SingleActivator(LogicalKeyboardKey.keyZ, control: true, shift: true): c.redoOnce,
         const SingleActivator(LogicalKeyboardKey.keyY, control: true): c.redoOnce,
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true): c.saveProject,
+        const SingleActivator(LogicalKeyboardKey.keyA, control: true): c.selectAll,
+        const SingleActivator(LogicalKeyboardKey.keyD, control: true): c.deselect,
+        const SingleActivator(LogicalKeyboardKey.keyT, control: true): () {
+          c.transformActiveLayer(scaleX: 1, scaleY: 1);
+        },
         const SingleActivator(LogicalKeyboardKey.keyB): () => c.setTool(KotaTool.brush),
         const SingleActivator(LogicalKeyboardKey.keyE): () => c.setTool(KotaTool.eraser),
       },
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          appBar: AppBar(
-            title: Text(c.limits.productName),
-            actions: [
-              ModeSwitcher(controller: c),
-              IconButton(tooltip: 'Undo', onPressed: c.undoOnce, icon: const Icon(Icons.undo)),
-              IconButton(tooltip: 'Redo', onPressed: c.redoOnce, icon: const Icon(Icons.redo)),
-              PopupMenuButton<String>(
-                onSelected: (v) {
-                  switch (v) {
-                    case 'save':
-                      c.saveProject();
-                      break;
-                    case 'saveas':
-                      c.saveProjectAs();
-                      break;
-                    case 'open':
-                      c.openProject();
-                      break;
-                    case 'export':
-                      _exportDialog();
-                      break;
-                    case 'new':
-                      _newCanvas();
-                      break;
-                    case 'import':
-                      c.importFile();
-                      break;
-                    case 'reference':
-                      c.importReference();
-                      break;
-                    case '3d':
-                      c.show3d = !c.show3d;
-                      c.touch();
-                      break;
-                    case 'timeline':
-                      setState(() => showTimeline = !showTimeline);
-                      break;
-                    case 'texture':
-                      _textureDialog();
-                      break;
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: 'new', child: Text('New canvas')),
-                  PopupMenuItem(value: 'open', child: Text('Open / Import…')),
-                  PopupMenuItem(value: 'import', child: Text('Import onto canvas…')),
-                  PopupMenuItem(value: 'save', child: Text('Save .kdp')),
-                  PopupMenuItem(value: 'saveas', child: Text('Save As .kdp…')),
-                  PopupMenuItem(value: 'export', child: Text('Export…')),
-                  PopupMenuItem(value: 'reference', child: Text('Reference image')),
-                  PopupMenuItem(value: 'texture', child: Text('Photo-to-texture brush')),
-                  PopupMenuItem(value: '3d', child: Text('3D reference')),
-                  PopupMenuItem(value: 'timeline', child: Text('Animation timeline')),
-                ],
-              ),
-              IconButton(
-                tooltip: 'Preferences',
-                onPressed: () {
-                  showDialog<void>(
-                    context: context,
-                    builder: (context) => PreferencesPanel(
-                      prefs: c.prefs,
-                      onClose: () => Navigator.pop(context),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.settings),
-              ),
-            ],
+          appBar: PreferredSize(
+            preferredSize: const Size.fromHeight(40),
+            child: PsMenuBar(
+              controller: c,
+              onToggleTimeline: () {
+                c.showTimeline = !c.showTimeline;
+                c.touch();
+              },
+            ),
           ),
           body: MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(c.prefs.uiScale)),
@@ -226,7 +147,12 @@ class _EditorScreenState extends State<EditorScreen> {
                     children: [
                       IconButton(onPressed: () => setState(() => studioTab = 0), icon: const Icon(Icons.layers)),
                       Expanded(child: Text(c.status, overflow: TextOverflow.ellipsis)),
-                      Text('${c.document.width}×${c.document.height}  ${kKpLite ? KotaBrand.liteName : KotaBrand.studioName}'),
+                      Flexible(
+                        child: Text(
+                          '${c.document.width}×${c.document.height}  ${kKpLite ? KotaBrand.liteName : KotaBrand.studioName}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                     ],
                   ),
                 )
@@ -236,7 +162,13 @@ class _EditorScreenState extends State<EditorScreen> {
                   onPressed: () {
                     showModalBottomSheet<void>(
                       context: context,
-                      builder: (context) => SizedBox(height: 420, child: BrushesPanel(controller: c)),
+                      isScrollControlled: true,
+                      builder: (context) => SafeArea(
+                        child: SizedBox(
+                          height: MediaQuery.of(context).size.height * 0.7,
+                          child: BrushesPanel(controller: c),
+                        ),
+                      ),
                     );
                   },
                   label: const Text('Brushes'),
@@ -248,97 +180,96 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  Future<void> _newCanvas() async {
-    final limits = c.limits;
-    final w = TextEditingController(text: '${c.document.width}');
-    final h = TextEditingController(text: '${c.document.height}');
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('New canvas'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text('Cap ${limits.maxCanvasPixels} pixels'),
-            TextField(controller: w, decoration: const InputDecoration(labelText: 'Width')),
-            TextField(controller: h, decoration: const InputDecoration(labelText: 'Height')),
-          ],
+  Widget? _studioSidePanel() {
+    final tabs = <(int, String, Widget)>[
+      if (c.showLayersPanel) (0, 'Layers', LayersPanel(controller: c, onOpenStyles: _openStyles)),
+      if (c.showBrushesPanel) (1, 'Brushes', BrushesPanel(controller: c)),
+      (2, 'Styles', StylesPanel(controller: c, onOpenDialog: _openStyles)),
+      if (c.showAdjustmentsPanel) (3, 'Photo', PhotoPanel(controller: c)),
+      if (c.showColorPanel) (4, 'Color', _colorPanel()),
+      if (c.showAssetsPanel) (5, 'Assets', _assetsPanel()),
+    ];
+    if (tabs.isEmpty) return null;
+    if (!tabs.any((t) => t.$1 == studioTab)) {
+      studioTab = tabs.first.$1;
+    }
+    final current = tabs.firstWhere((t) => t.$1 == studioTab, orElse: () => tabs.first);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final tab in tabs)
+                ChoiceChip(
+                  label: Text(tab.$2),
+                  selected: studioTab == tab.$1,
+                  onSelected: (_) => setState(() => studioTab = tab.$1),
+                ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Create')),
-        ],
-      ),
+        Expanded(child: current.$3),
+      ],
     );
-    if (ok == true) {
-      c.newDocument(int.tryParse(w.text) ?? 1280, int.tryParse(h.text) ?? 720);
-    }
   }
 
-  Future<void> _textureDialog() async {
-    final bytes = await c.files.pickBytes(extensions: ImageCodec.importExtensions);
-    if (bytes == null) return;
-    final stamp = c.textureFromBytes(bytes);
-    if (stamp == null) return;
-    if (!mounted) return;
-    final use = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Photo-to-texture brush'),
-        content: Text('Extracted ${stamp.width}×${stamp.height} stamp. Save as reusable brush?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Use brush')),
-        ],
-      ),
-    );
-    if (use == true) {
-      c.applyTexture(stamp);
-    }
+  void _openStyles() {
+    showLayerStyleDialog(context, c);
   }
 
-  Future<void> _exportDialog() async {
-    final choice = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('Export'),
-        children: [
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'kdp'), child: const Text('KotaPro Document (.kdp)')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'psd'), child: const Text('Photoshop (.psd)')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'png'), child: const Text('PNG')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'jpg'), child: const Text('JPEG')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'webp'), child: const Text('WebP')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'tiff'), child: const Text('TIFF')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'bmp'), child: const Text('BMP')),
-          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'gif'), child: const Text('GIF (single or animated)')),
-        ],
-      ),
+  Widget _colorPanel() {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        const Text('Foreground'),
+        Container(height: 28, color: Color(c.color)),
+        Slider(
+          value: ((c.color >> 16) & 0xFF).toDouble(),
+          max: 255,
+          onChanged: (v) {
+            c.color = (c.color & 0xFF00FFFF) | (v.round() << 16);
+            c.touch();
+          },
+        ),
+        Slider(
+          value: ((c.color >> 8) & 0xFF).toDouble(),
+          max: 255,
+          onChanged: (v) {
+            c.color = (c.color & 0xFFFF00FF) | (v.round() << 8);
+            c.touch();
+          },
+        ),
+        Slider(
+          value: (c.color & 0xFF).toDouble(),
+          max: 255,
+          onChanged: (v) {
+            c.color = (c.color & 0xFFFFFF00) | v.round();
+            c.touch();
+          },
+        ),
+      ],
     );
-    switch (choice) {
-      case 'kdp':
-        await c.saveProjectAs();
-        break;
-      case 'psd':
-        await c.exportPsd();
-        break;
-      case 'png':
-        await c.exportRaster(RasterExportFormat.png);
-        break;
-      case 'jpg':
-        await c.exportRaster(RasterExportFormat.jpg);
-        break;
-      case 'webp':
-        await c.exportRaster(RasterExportFormat.webp);
-        break;
-      case 'tiff':
-        await c.exportRaster(RasterExportFormat.tiff);
-        break;
-      case 'bmp':
-        await c.exportRaster(RasterExportFormat.bmp);
-        break;
-      case 'gif':
-        await c.exportRaster(RasterExportFormat.gif);
-        break;
-    }
+  }
+
+  Widget _assetsPanel() {
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [
+        const Text('Assets'),
+        ListTile(
+          leading: const Icon(Icons.image),
+          title: const Text('Import image onto canvas'),
+          onTap: c.importFile,
+        ),
+        ListTile(
+          leading: const Icon(Icons.photo),
+          title: const Text('Reference image'),
+          onTap: c.importReference,
+        ),
+      ],
+    );
   }
 }

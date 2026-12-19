@@ -38,6 +38,8 @@ class KdpCodec {
       'name': doc.name,
       'width': doc.width,
       'height': doc.height,
+      'dpi': doc.dpi,
+      'backgroundColor': doc.backgroundColor,
       'fps': doc.fps,
       'currentFrame': doc.currentFrame,
       'activeLayer': doc.activeLayerIndex,
@@ -65,6 +67,8 @@ class KdpCodec {
 
   static void _restoreKotaState(KotaDocument doc, Map<String, Object?> meta) {
     doc.name = meta['name'] as String? ?? doc.name;
+    doc.dpi = meta['dpi'] as int? ?? doc.dpi;
+    doc.backgroundColor = meta['backgroundColor'] as int? ?? doc.backgroundColor;
     doc.fps = meta['fps'] as int? ?? doc.fps;
     doc.currentFrame = meta['currentFrame'] as int? ?? 0;
     doc.activeLayerIndex = meta['activeLayer'] as int? ?? doc.activeLayerIndex;

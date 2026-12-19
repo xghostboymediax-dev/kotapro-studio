@@ -4,9 +4,10 @@ import '../../models/blend_mode.dart';
 import '../../state/editor_controller.dart';
 
 class LayersPanel extends StatelessWidget {
-  const LayersPanel({super.key, required this.controller});
+  const LayersPanel({super.key, required this.controller, this.onOpenStyles});
 
   final EditorController controller;
+  final VoidCallback? onOpenStyles;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +25,11 @@ class LayersPanel extends StatelessWidget {
               IconButton(tooltip: 'Merge down', onPressed: controller.mergeDown, icon: const Icon(Icons.merge)),
               IconButton(tooltip: 'Flatten', onPressed: controller.flatten, icon: const Icon(Icons.layers)),
               IconButton(tooltip: 'Delete', onPressed: controller.deleteLayer, icon: const Icon(Icons.delete_outline)),
+              IconButton(
+                tooltip: 'Layer Style',
+                onPressed: onOpenStyles,
+                icon: const Icon(Icons.auto_awesome),
+              ),
             ],
           ),
         ),
@@ -31,7 +37,6 @@ class LayersPanel extends StatelessWidget {
           child: ReorderableListView.builder(
             itemCount: layers.length,
             onReorderItem: (from, to) {
-              // UI lists top-most first.
               final visualFrom = layers.length - 1 - from;
               final visualTo = layers.length - 1 - to;
               controller.reorderLayer(visualFrom, visualTo);
@@ -40,30 +45,51 @@ class LayersPanel extends StatelessWidget {
               final layerIndex = layers.length - 1 - index;
               final layer = layers[layerIndex];
               final selected = layerIndex == controller.document.activeLayerIndex;
-              return ListTile(
+              return GestureDetector(
                 key: ValueKey(layer.id),
-                selected: selected,
-                dense: true,
-                leading: IconButton(
-                  icon: Icon(layer.visible ? Icons.visibility : Icons.visibility_off, size: 18),
-                  onPressed: () {
-                    layer.visible = !layer.visible;
-                    controller.refreshDisplay();
-                  },
-                ),
-                title: Text(layer.name, overflow: TextOverflow.ellipsis),
-                subtitle: Text(layer.blendMode.label),
-                trailing: IconButton(
-                  icon: Icon(layer.locked ? Icons.lock : Icons.lock_open, size: 18),
-                  onPressed: () {
-                    layer.locked = !layer.locked;
+                onDoubleTap: () {
+                  controller.document.activeLayerIndex = layerIndex;
+                  controller.touch();
+                  onOpenStyles?.call();
+                },
+                child: ListTile(
+                  selected: selected,
+                  dense: true,
+                  leading: IconButton(
+                    icon: Icon(layer.visible ? Icons.visibility : Icons.visibility_off, size: 18),
+                    onPressed: () {
+                      layer.visible = !layer.visible;
+                      controller.refreshDisplay();
+                    },
+                  ),
+                  title: Text(layer.name, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(layer.blendMode.label, overflow: TextOverflow.ellipsis),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'fx',
+                        icon: const Text('fx', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
+                        onPressed: () {
+                          controller.document.activeLayerIndex = layerIndex;
+                          controller.touch();
+                          onOpenStyles?.call();
+                        },
+                      ),
+                      IconButton(
+                        icon: Icon(layer.locked ? Icons.lock : Icons.lock_open, size: 18),
+                        onPressed: () {
+                          layer.locked = !layer.locked;
+                          controller.touch();
+                        },
+                      ),
+                    ],
+                  ),
+                  onTap: () {
+                    controller.document.activeLayerIndex = layerIndex;
                     controller.touch();
                   },
                 ),
-                onTap: () {
-                  controller.document.activeLayerIndex = layerIndex;
-                  controller.touch();
-                },
               );
             },
           ),
@@ -75,7 +101,7 @@ class LayersPanel extends StatelessWidget {
               isExpanded: true,
               value: controller.document.activeLayer.blendMode,
               items: KotaBlendMode.values
-                  .map((m) => DropdownMenuItem(value: m, child: Text(m.label)))
+                  .map((m) => DropdownMenuItem(value: m, child: Text(m.label, overflow: TextOverflow.ellipsis)))
                   .toList(),
               onChanged: (mode) {
                 if (mode == null) return;
