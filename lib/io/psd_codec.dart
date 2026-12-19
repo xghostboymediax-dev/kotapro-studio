@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../core/pixel_scale.dart';
 import '../core/ppi.dart';
 import '../engine/compositor.dart';
 import '../models/blend_mode.dart';
@@ -667,6 +668,11 @@ class _PsdReader {
     if (metaPpi != null) {
       doc.ppi = metaPpi;
     }
+    if (meta['pixelScale'] is num) {
+      doc.pixelScale = PixelScaleMath.clampScale(meta['pixelScale'] as num);
+    }
+    doc.showPixelGrid = meta['showPixelGrid'] as bool? ?? doc.showPixelGrid;
+    doc.snapToPixel = meta['snapToPixel'] as bool? ?? doc.snapToPixel;
     doc.fps = meta['fps'] as int? ?? doc.fps;
     doc.currentFrame = meta['currentFrame'] as int? ?? 0;
     doc.activeLayerIndex = meta['activeLayer'] as int? ?? doc.activeLayerIndex;

@@ -50,6 +50,7 @@ class ToolRail extends StatelessWidget {
       (KotaTool.selectEllipse, Icons.circle_outlined, 'Elliptical Marquee', 'M'),
       (KotaTool.selectLasso, Icons.gesture, 'Lasso', 'L'),
       (KotaTool.magicWand, Icons.auto_fix_high, 'Magic Wand', 'W'),
+      (KotaTool.crop, Icons.crop, 'Crop', 'C'),
     ]),
     ToolGroup(id: 'brush', tooltip: 'Brush', tools: [
       (KotaTool.brush, Icons.brush, 'Brush', 'B'),
@@ -132,6 +133,11 @@ class ToolRail extends StatelessWidget {
                 controller.touch();
               },
               icon: Icon(controller.showGrid ? Icons.grid_on : Icons.grid_off),
+            ),
+            IconButton(
+              tooltip: 'Pixel Grid',
+              onPressed: controller.togglePixelGrid,
+              icon: Icon(controller.document.showPixelGrid ? Icons.grid_4x4 : Icons.grid_3x3),
             ),
           ],
         ),

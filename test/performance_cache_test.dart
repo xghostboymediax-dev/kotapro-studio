@@ -41,6 +41,9 @@ void main() {
       docW: 32,
       docH: 24,
       showGrid: false,
+      showPixelGrid: false,
+      pixelScale: 1,
+      nearestNeighbor: false,
       showGuides: false,
       showPrintBleed: false,
       showPerspective: false,
@@ -56,6 +59,7 @@ void main() {
       docW: 32,
       docH: 24,
       token: 1,
+      nearestNeighbor: false,
     );
     expect(stroke.shouldRepaint(stroke), isFalse);
 

@@ -153,6 +153,7 @@ class PsMenuBar extends StatelessWidget {
                     tab('Image', [
                       item('Canvas Size…', () => showCanvasSizeDialog(context, controller)),
                       item('Image Size…', () => showImageSizeDialog(context, controller)),
+                      item('Crop…', () => showCropDialog(context, controller)),
                       nest('Adjustments', [
                         item('Curves…', () => showAdjustmentDialog(context, controller, AdjustmentKind.curves)),
                         item('Levels…', () => showAdjustmentDialog(context, controller, AdjustmentKind.levels)),
@@ -256,6 +257,12 @@ class PsMenuBar extends StatelessWidget {
                         controller.showGrid = !controller.showGrid;
                         controller.touch();
                       }),
+                      item(controller.document.showPixelGrid ? 'Hide Pixel Grid' : 'Pixel Grid', controller.togglePixelGrid),
+                      item(controller.document.snapToPixel ? 'Snap to Pixel: On' : 'Snap to Pixel', controller.toggleSnapToPixel),
+                      nest('Pixel Scale', [
+                        for (final cell in const <int>[1, 2, 4, 8, 16, 32, 64])
+                          item('$cell×$cell', () => controller.setPixelScale(cell)),
+                      ]),
                       item(controller.showRulers ? 'Hide Rulers' : 'Rulers', controller.toggleRulers, shortcut: 'Ctrl+R'),
                       item('Toggle Perspective Rulers', () {
                         controller.showPerspective = !controller.showPerspective;
@@ -337,6 +344,7 @@ class PsMenuBar extends StatelessWidget {
       ppi: result.dpi,
       background: result.background,
       name: result.name,
+      pixelScale: result.pixelScale,
     );
   }
 

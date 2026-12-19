@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/pixel_scale.dart';
 import '../../models/brush_preset.dart';
 import '../../models/tools.dart';
 import '../../state/editor_controller.dart';
@@ -166,7 +167,7 @@ class _KotaCanvasState extends State<KotaCanvas> {
                 children: [
                   RepaintBoundary(
                     child: ListenableBuilder(
-                      listenable: Listenable.merge(<Listenable>[c.canvasListenable, c.viewListenable]),
+                      listenable: Listenable.merge(<Listenable>[c.canvasListenable, c.viewListenable, c.overlayListenable]),
                       builder: (context, _) {
                         return CustomPaint(
                           painter: CanvasCompositePainter(
@@ -177,6 +178,9 @@ class _KotaCanvasState extends State<KotaCanvas> {
                             docW: c.document.width,
                             docH: c.document.height,
                             showGrid: c.showGrid,
+                            showPixelGrid: c.document.showPixelGrid,
+                            pixelScale: c.document.pixelScale,
+                            nearestNeighbor: c.nearestNeighborDisplay,
                             showGuides: c.showGuides,
                             showPrintBleed: c.showPrintBleed,
                             showPerspective: c.showPerspective,
@@ -202,6 +206,25 @@ class _KotaCanvasState extends State<KotaCanvas> {
                             docW: c.document.width,
                             docH: c.document.height,
                             token: c.liveStrokeListenable.value,
+                            nearestNeighbor: c.nearestNeighborDisplay,
+                          ),
+                          child: const SizedBox.expand(),
+                        );
+                      },
+                    ),
+                  ),
+                  RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge(<Listenable>[c.cropListenable, c.viewListenable]),
+                      builder: (context, _) {
+                        return CustomPaint(
+                          painter: CropOverlayPainter(
+                            crop: c.tool == KotaTool.crop ? c.cropRect : null,
+                            scale: c.viewScale,
+                            pan: c.viewPan,
+                            docW: c.document.width,
+                            docH: c.document.height,
+                            token: c.cropListenable.value,
                           ),
                           child: const SizedBox.expand(),
                         );
@@ -247,6 +270,9 @@ class CanvasCompositePainter extends CustomPainter {
     required this.docW,
     required this.docH,
     required this.showGrid,
+    required this.showPixelGrid,
+    required this.pixelScale,
+    required this.nearestNeighbor,
     required this.showGuides,
     required this.showPrintBleed,
     required this.showPerspective,
@@ -261,6 +287,9 @@ class CanvasCompositePainter extends CustomPainter {
   final int docW;
   final int docH;
   final bool showGrid;
+  final bool showPixelGrid;
+  final int pixelScale;
+  final bool nearestNeighbor;
   final bool showGuides;
   final bool showPrintBleed;
   final bool showPerspective;
@@ -274,10 +303,24 @@ class CanvasCompositePainter extends CustomPainter {
     final view = CanvasViewTransform.of(size: size, docW: docW, docH: docH, scale: scale, pan: pan);
     _checker(canvas, view.dest);
     if (image != null) {
-      paintImage(canvas: canvas, rect: view.dest, image: image!, fit: BoxFit.fill, filterQuality: FilterQuality.medium);
+      paintImage(
+        canvas: canvas,
+        rect: view.dest,
+        image: image!,
+        fit: BoxFit.fill,
+        filterQuality: nearestNeighbor ? FilterQuality.none : FilterQuality.medium,
+      );
     }
     if (showGrid) {
       _grid(canvas, view.dest, docW, docH);
+    }
+    final screenPx = view.dest.width / docW;
+    if (PixelScaleMath.overlayVisible(
+      enabled: showPixelGrid,
+      pixelScale: pixelScale,
+      screenPixelsPerDocPixel: screenPx,
+    )) {
+      _pixelGrid(canvas, view.dest, docW, docH, PixelScaleMath.gridStep(pixelScale), screenPx);
     }
     if (showPerspective) {
       _perspective(canvas, view.dest, perspectiveVanishing);
@@ -314,6 +357,27 @@ class CanvasCompositePainter extends CustomPainter {
           canvas.drawRect(Rect.fromLTWH(x, y, cell, cell), dark);
         }
       }
+    }
+    canvas.restore();
+  }
+
+  void _pixelGrid(Canvas canvas, Rect dest, int w, int h, int step, double screenPx) {
+    final cell = step < 1 ? 1 : step;
+    if (screenPx * cell < 3) {
+      return;
+    }
+    final paint = Paint()
+      ..color = const Color(0x66FF603B)
+      ..strokeWidth = 1;
+    canvas.save();
+    canvas.clipRect(dest);
+    for (var x = 0; x <= w; x += cell) {
+      final dx = dest.left + dest.width * (x / w);
+      canvas.drawLine(Offset(dx, dest.top), Offset(dx, dest.bottom), paint);
+    }
+    for (var y = 0; y <= h; y += cell) {
+      final dy = dest.top + dest.height * (y / h);
+      canvas.drawLine(Offset(dest.left, dy), Offset(dest.right, dy), paint);
     }
     canvas.restore();
   }
@@ -387,6 +451,9 @@ class CanvasCompositePainter extends CustomPainter {
       oldDelegate.docW != docW ||
       oldDelegate.docH != docH ||
       oldDelegate.showGrid != showGrid ||
+      oldDelegate.showPixelGrid != showPixelGrid ||
+      oldDelegate.pixelScale != pixelScale ||
+      oldDelegate.nearestNeighbor != nearestNeighbor ||
       oldDelegate.showGuides != showGuides ||
       oldDelegate.showPrintBleed != showPrintBleed ||
       oldDelegate.showPerspective != showPerspective ||
@@ -402,6 +469,7 @@ class LiveStrokePainter extends CustomPainter {
     required this.docW,
     required this.docH,
     required this.token,
+    required this.nearestNeighbor,
   });
 
   final ui.Image? image;
@@ -410,6 +478,7 @@ class LiveStrokePainter extends CustomPainter {
   final int docW;
   final int docH;
   final int token;
+  final bool nearestNeighbor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -417,13 +486,73 @@ class LiveStrokePainter extends CustomPainter {
       return;
     }
     final view = CanvasViewTransform.of(size: size, docW: docW, docH: docH, scale: scale, pan: pan);
-    paintImage(canvas: canvas, rect: view.dest, image: image!, fit: BoxFit.fill, filterQuality: FilterQuality.medium);
+    paintImage(
+      canvas: canvas,
+      rect: view.dest,
+      image: image!,
+      fit: BoxFit.fill,
+      filterQuality: nearestNeighbor ? FilterQuality.none : FilterQuality.medium,
+    );
   }
 
   @override
   bool shouldRepaint(covariant LiveStrokePainter oldDelegate) =>
       oldDelegate.token != token ||
       oldDelegate.image != image ||
+      oldDelegate.scale != scale ||
+      oldDelegate.pan != pan ||
+      oldDelegate.nearestNeighbor != nearestNeighbor;
+}
+
+class CropOverlayPainter extends CustomPainter {
+  CropOverlayPainter({
+    required this.crop,
+    required this.scale,
+    required this.pan,
+    required this.docW,
+    required this.docH,
+    required this.token,
+  });
+
+  final Rect? crop;
+  final double scale;
+  final Offset pan;
+  final int docW;
+  final int docH;
+  final int token;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = crop;
+    if (box == null) {
+      return;
+    }
+    final view = CanvasViewTransform.of(size: size, docW: docW, docH: docH, scale: scale, pan: pan);
+    final left = view.origin.dx + box.left * view.fit * view.scale;
+    final top = view.origin.dy + box.top * view.fit * view.scale;
+    final rect = Rect.fromLTWH(left, top, box.width * view.fit * view.scale, box.height * view.fit * view.scale);
+    final dim = Paint()..color = const Color(0x88000000);
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRect(view.dest),
+        Path()..addRect(rect),
+      ),
+      dim,
+    );
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..color = const Color(0xFFFF603B)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CropOverlayPainter oldDelegate) =>
+      oldDelegate.token != token ||
+      oldDelegate.crop != crop ||
       oldDelegate.scale != scale ||
       oldDelegate.pan != pan;
 }

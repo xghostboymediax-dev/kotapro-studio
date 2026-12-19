@@ -168,6 +168,17 @@ class PpiMath {
     return '$widthPx×$heightPx px (${formatPhysical(widthPx, heightPx, ppi)} @ ${clampPpi(ppi)} PPI)';
   }
 
+  static String statusSummary({
+    required int widthPx,
+    required int heightPx,
+    required int ppi,
+    required String aspect,
+    int pixelScale = 1,
+  }) {
+    final scale = pixelScale > 1 ? ' · $pixelScale×$pixelScale' : '';
+    return '$widthPx×$heightPx px · $aspect$scale · ${clampPpi(ppi)} PPI (${formatPhysical(widthPx, heightPx, ppi)})';
+  }
+
   /// Photoshop ResolutionInfo (image resource 1005) stores PPI as 16.16 fixed.
   static int ppiFromFixed16(int fixed) => clampPpi(fixed / 65536.0);
 

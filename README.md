@@ -79,6 +79,7 @@ The same rule applies here: do not duplicate or share the software.
 - **Photo** mode is for adjusting pictures.
 - Open or import `.kdp`, `.psd`, `.ora`, legacy `.kota` / `.kota.json`, and photos (PNG, JPEG, WebP, TIFF, BMP, GIF, TGA, ICO).
 - Save layered work as a `.kdp` KotaPro Document. `.kdp` is a Photoshop-compatible PSD, so the same file opens as a layered document in Adobe Photoshop.
+- New Document, Image Size, Canvas Size, and Crop keep PPI (`px`, `in`, `cm`, `mm`, `pt`, `pc`) and add Lock Aspect Ratio, `X × X` square lock, Swap, and presets such as `1:1`, `9:16`, and `16:9`. Pixel Scale (`1×1`, `2×2`, …) can show a Pixel Grid and snap tools to cells.
 - Export `.kdp`, `.psd`, PNG, JPEG, WebP, TIFF, BMP, or GIF.
 
 ## For developers

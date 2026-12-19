@@ -183,6 +183,23 @@ class PsOptionsBar extends StatelessWidget {
             _chip(c.gradientKind.name),
           ],
         );
+      case KotaTool.crop:
+        return Row(
+          children: [
+            TextButton(
+              onPressed: c.applyCrop,
+              child: const Text('Apply Crop', style: TextStyle(fontSize: 11)),
+            ),
+            TextButton(
+              onPressed: c.cancelCrop,
+              child: const Text('Cancel', style: TextStyle(fontSize: 11)),
+            ),
+            Text(
+              c.cropLock.locked ? 'Locked ${c.cropLock.label}' : 'Free',
+              style: const TextStyle(fontSize: 11),
+            ),
+          ],
+        );
       case KotaTool.hand:
         return Row(
           children: [
@@ -286,6 +303,8 @@ class PsOptionsBar extends StatelessWidget {
       case KotaTool.selectLasso:
       case KotaTool.magicWand:
         return Icons.crop_square;
+      case KotaTool.crop:
+        return Icons.crop;
       default:
         return Icons.tune;
     }
@@ -303,6 +322,8 @@ class PsOptionsBar extends StatelessWidget {
         return 'Eraser';
       case KotaTool.move:
         return 'Move';
+      case KotaTool.crop:
+        return 'Crop';
       case KotaTool.selectRect:
         return 'Marquee';
       case KotaTool.selectEllipse:

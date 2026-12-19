@@ -166,6 +166,7 @@ class _EditorScreenState extends State<EditorScreen> {
         const SingleActivator(LogicalKeyboardKey.keyE): () => c.setTool(KotaTool.eraser),
         const SingleActivator(LogicalKeyboardKey.keyV): () => c.setTool(KotaTool.move),
         const SingleActivator(LogicalKeyboardKey.keyM): () => c.setTool(KotaTool.selectRect),
+        const SingleActivator(LogicalKeyboardKey.keyC): () => c.setTool(KotaTool.crop),
         const SingleActivator(LogicalKeyboardKey.keyL): () => c.setTool(KotaTool.selectLasso),
         const SingleActivator(LogicalKeyboardKey.keyH): () => c.setTool(KotaTool.hand),
         const SingleActivator(LogicalKeyboardKey.keyZ): () => c.setTool(KotaTool.zoom),
@@ -277,6 +278,7 @@ class _EditorScreenState extends State<EditorScreen> {
       ppi: result.dpi,
       background: result.background,
       name: result.name,
+      pixelScale: result.pixelScale,
     );
   }
 

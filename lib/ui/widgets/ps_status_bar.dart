@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/aspect_ratio.dart';
+import '../../core/pixel_scale.dart';
 import '../../core/ppi.dart';
 import '../../state/editor_controller.dart';
 import 'ps_chrome.dart';
@@ -27,10 +29,38 @@ class PsStatusBar extends StatelessWidget {
               child: Text(zoomLabel, style: TextStyle(fontSize: 11, color: PsChrome.ink(dark))),
             ),
             const SizedBox(width: 12),
-            Text(
-              'Doc: ${PpiMath.documentSummary(controller.document.width, controller.document.height, controller.document.ppi)} • RGB/8',
-              style: TextStyle(fontSize: 11, color: PsChrome.muted(dark)),
+            Flexible(
+              child: Text(
+                'Doc: ${PpiMath.statusSummary(widthPx: controller.document.width, heightPx: controller.document.height, ppi: controller.document.ppi, aspect: AspectRatioMath.format(controller.document.width, controller.document.height), pixelScale: controller.document.pixelScale)} • RGB/8',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, color: PsChrome.muted(dark)),
+              ),
             ),
+            const SizedBox(width: 8),
+            InkWell(
+              key: const Key('status-pixel-grid'),
+              onTap: controller.togglePixelGrid,
+              child: Text(
+                controller.document.showPixelGrid || controller.document.pixelScale > 1 ? 'Grid On' : 'Grid',
+                style: TextStyle(fontSize: 11, color: PsChrome.ink(dark)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            InkWell(
+              key: const Key('status-snap-pixel'),
+              onTap: controller.toggleSnapToPixel,
+              child: Text(
+                controller.document.snapToPixel ? 'Snap On' : 'Snap',
+                style: TextStyle(fontSize: 11, color: PsChrome.ink(dark)),
+              ),
+            ),
+            if (controller.document.pixelScale > 1) ...[
+              const SizedBox(width: 8),
+              Text(
+                PixelScaleMath.label(controller.document.pixelScale),
+                style: TextStyle(fontSize: 11, color: PsChrome.ink(dark)),
+              ),
+            ],
             const SizedBox(width: 12),
             Expanded(
               child: Text(

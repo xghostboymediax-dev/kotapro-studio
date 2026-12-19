@@ -15,6 +15,7 @@ enum KotaTool {
   selectEllipse,
   selectLasso,
   magicWand,
+  crop,
   move,
   hand,
   zoom,

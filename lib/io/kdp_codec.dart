@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import '../core/pixel_scale.dart';
 import '../models/document.dart';
 import '../models/layer.dart';
 import '../models/photo_settings.dart';
@@ -40,6 +41,9 @@ class KdpCodec {
       'height': doc.height,
       'dpi': doc.dpi,
       'ppi': doc.ppi,
+      'pixelScale': doc.pixelScale,
+      'showPixelGrid': doc.showPixelGrid,
+      'snapToPixel': doc.snapToPixel,
       'backgroundColor': doc.backgroundColor,
       'fps': doc.fps,
       'currentFrame': doc.currentFrame,
@@ -69,6 +73,9 @@ class KdpCodec {
   static void _restoreKotaState(KotaDocument doc, Map<String, Object?> meta) {
     doc.name = meta['name'] as String? ?? doc.name;
     doc.ppi = (meta['ppi'] as num?)?.round() ?? (meta['dpi'] as num?)?.round() ?? doc.ppi;
+    doc.pixelScale = PixelScaleMath.clampScale((meta['pixelScale'] as num?) ?? doc.pixelScale);
+    doc.showPixelGrid = meta['showPixelGrid'] as bool? ?? doc.showPixelGrid;
+    doc.snapToPixel = meta['snapToPixel'] as bool? ?? doc.snapToPixel;
     doc.backgroundColor = meta['backgroundColor'] as int? ?? doc.backgroundColor;
     doc.fps = meta['fps'] as int? ?? doc.fps;
     doc.currentFrame = meta['currentFrame'] as int? ?? 0;
