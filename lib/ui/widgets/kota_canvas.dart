@@ -1,9 +1,14 @@
 import 'dart:ui' as ui;
 
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/brush_preset.dart';
+import '../../models/tools.dart';
 import '../../state/editor_controller.dart';
+import 'ps_context_menu.dart';
 
 class KotaCanvas extends StatefulWidget {
   const KotaCanvas({super.key, required this.controller});
@@ -15,10 +20,10 @@ class KotaCanvas extends StatefulWidget {
 }
 
 class _KotaCanvasState extends State<KotaCanvas> {
-  double _scale = 1;
-  Offset _pan = Offset.zero;
-
   EditorController get c => widget.controller;
+  double get _scale => c.viewScale;
+  Offset get _pan => c.viewPan;
+  bool _panning = false;
 
   Offset _toDoc(Offset local, Size size) {
     final docW = c.document.width.toDouble();
@@ -40,21 +45,60 @@ class _KotaCanvasState extends State<KotaCanvas> {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         return Listener(
           onPointerDown: (e) {
+            if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
+            if (c.tool == KotaTool.hand) {
+              _panning = true;
+              return;
+            }
+            if (c.tool == KotaTool.zoom) {
+              c.zoomIn();
+              return;
+            }
             final p = _toDoc(e.localPosition, size);
-            c.beginStroke(StrokePoint(p.dx, p.dy, pressure: e.pressure == 0 ? 1 : e.pressure, tilt: e.tilt));
+            final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
+            c.beginStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
           onPointerMove: (e) {
+            if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
+            if (_panning || c.tool == KotaTool.hand) {
+              c.viewPan += e.delta;
+              c.touch();
+              return;
+            }
+            if (c.tool == KotaTool.zoom) {
+              return;
+            }
             final p = _toDoc(e.localPosition, size);
-            c.extendStroke(StrokePoint(p.dx, p.dy, pressure: e.pressure == 0 ? 1 : e.pressure, tilt: e.tilt));
+            final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
+            c.extendStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
-          onPointerUp: (_) => c.endStroke(),
+          onPointerUp: (e) {
+            if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
+            if (_panning || c.tool == KotaTool.hand || c.tool == KotaTool.zoom) {
+              _panning = false;
+              return;
+            }
+            c.endStroke();
+          },
           child: GestureDetector(
+            onSecondaryTapDown: (details) {
+              unawaited(showCanvasContextMenu(
+                context: context,
+                controller: c,
+                globalPosition: details.globalPosition,
+              ));
+            },
             onScaleUpdate: (details) {
               if (details.pointerCount >= 2) {
-                setState(() {
-                  _scale = (_scale * details.scale).clamp(0.2, 8);
-                  _pan += details.focalPointDelta;
-                });
+                c.viewScale = (c.viewScale * details.scale).clamp(0.2, 8);
+                c.viewPan += details.focalPointDelta;
+                c.touch();
               }
             },
             child: CustomPaint(
@@ -99,6 +143,12 @@ class _CanvasPainter extends CustomPainter {
     if (controller.showPerspective) {
       _perspective(canvas, dest, controller.perspectiveVanishing);
     }
+    if (controller.showGuides) {
+      _guides(canvas, dest);
+    }
+    if (controller.showPrintBleed) {
+      _printBleed(canvas, dest);
+    }
     if (controller.workspace.name == 'photo' && controller.document.photo.showBeforeAfter) {
       final split = dest.left + dest.width * controller.document.photo.beforeAfter;
       canvas.drawLine(
@@ -139,6 +189,38 @@ class _CanvasPainter extends CustomPainter {
       final dy = dest.top + dest.height * (y / h);
       canvas.drawLine(Offset(dest.left, dy), Offset(dest.right, dy), paint);
     }
+  }
+
+  void _guides(Canvas canvas, Rect dest) {
+    final paint = Paint()
+      ..color = const Color(0x883BA0FF)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(dest.center.dx, dest.top), Offset(dest.center.dx, dest.bottom), paint);
+    canvas.drawLine(Offset(dest.left, dest.center.dy), Offset(dest.right, dest.center.dy), paint);
+    final insetX = dest.width * 0.05;
+    final insetY = dest.height * 0.05;
+    canvas.drawRect(
+      Rect.fromLTRB(dest.left + insetX, dest.top + insetY, dest.right - insetX, dest.bottom - insetY),
+      paint..style = PaintingStyle.stroke,
+    );
+  }
+
+  void _printBleed(Canvas canvas, Rect dest) {
+    final bleed = Paint()
+      ..color = const Color(0x66FF3B3B)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final trim = Paint()
+      ..color = const Color(0xAAF7F5EF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final safe = Paint()
+      ..color = const Color(0x883BDBFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRect(dest.inflate(8), bleed);
+    canvas.drawRect(dest, trim);
+    canvas.drawRect(dest.deflate(dest.shortestSide * 0.04), safe);
   }
 
   void _perspective(Canvas canvas, Rect dest, Offset vanishing) {

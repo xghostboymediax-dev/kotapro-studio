@@ -16,7 +16,12 @@ class Liquify {
     required LiquifyMode mode,
     double dirX = 0,
     double dirY = 0,
+    Uint8List? reconstructTo,
   }) {
+    if (mode == LiquifyMode.reconstruct && reconstructTo != null) {
+      _reconstruct(pixels, reconstructTo, width, height, cx, cy, radius, strength);
+      return;
+    }
     final src = Uint8List.fromList(pixels);
     final r = radius.clamp(2, 512).toDouble();
     final minX = math.max(0, (cx - r).floor());
@@ -57,8 +62,41 @@ class Liquify {
             sx = cx + dx * cosA - dy * sinA;
             sy = cy + dx * sinA + dy * cosA;
             break;
+          case LiquifyMode.reconstruct:
+            break;
         }
         _sample(src, pixels, width, height, x, y, sx, sy);
+      }
+    }
+  }
+
+  static void _reconstruct(
+    Uint8List pixels,
+    Uint8List original,
+    int width,
+    int height,
+    double cx,
+    double cy,
+    double radius,
+    double strength,
+  ) {
+    final r = radius.clamp(2, 512).toDouble();
+    final minX = math.max(0, (cx - r).floor());
+    final maxX = math.min(width - 1, (cx + r).ceil());
+    final minY = math.max(0, (cy - r).floor());
+    final maxY = math.min(height - 1, (cy + r).ceil());
+    final s = strength.abs().clamp(0.05, 1.0);
+    for (var y = minY; y <= maxY; y++) {
+      for (var x = minX; x <= maxX; x++) {
+        final dx = x + 0.5 - cx;
+        final dy = y + 0.5 - cy;
+        final d = math.sqrt(dx * dx + dy * dy);
+        if (d > r) continue;
+        final w = (1 - d / r) * s;
+        final i = (y * width + x) * 4;
+        for (var c = 0; c < 4; c++) {
+          pixels[i + c] = clamp8(pixels[i + c] * (1 - w) + original[i + c] * w);
+        }
       }
     }
   }

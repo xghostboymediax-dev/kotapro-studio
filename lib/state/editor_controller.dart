@@ -10,6 +10,7 @@ import '../core/kp_limits.dart';
 import '../core/prefs/app_prefs.dart';
 import '../engine/brush_engine.dart';
 import '../engine/compositor.dart';
+import '../engine/document_ops.dart';
 import '../engine/filters.dart';
 import '../engine/flood_fill.dart';
 import '../engine/layer_styles.dart';
@@ -46,6 +47,7 @@ class EditorController extends ChangeNotifier {
     brush = BrushLibrary.presets.first.toSettings();
     selectedBrushId = BrushLibrary.presets.first.id;
     workspace = prefs.defaultMode;
+    sessions.add(DocumentSession(this.document));
   }
 
   final AppPrefs prefs;
@@ -62,12 +64,23 @@ class EditorController extends ChangeNotifier {
   RetouchKind retouchKind = RetouchKind.smooth;
   late BrushSettings brush;
   String selectedBrushId = '';
-  int color = 0xFF171719;
+  int color = 0xFF000000;
+  int backgroundColor = 0xFFFFFFFF;
+  final List<int> customSwatches = <int>[];
   int colorB = 0xFFFF603B;
+  bool autoSelectLayer = true;
+  bool showTransformControls = false;
+  double selectionFeather = 0;
+  String textAlign = 'left';
+  bool railTwoColumn = false;
+  final List<DocumentSession> sessions = <DocumentSession>[];
+  int activeSessionIndex = 0;
   double fillTolerance = 24;
   double liquifyRadius = 48;
   double liquifyStrength = 0.45;
   bool showGrid = false;
+  bool showGuides = false;
+  bool showPrintBleed = false;
   bool showPerspective = false;
   bool showReference = false;
   bool show3d = false;
@@ -90,6 +103,20 @@ class EditorController extends ChangeNotifier {
   bool textItalic = false;
   double textSize = 32;
   String pendingText = 'KotaPro';
+  double viewScale = 1;
+  Offset viewPan = Offset.zero;
+  bool showLayersPanel = true;
+  bool showBrushesPanel = true;
+  bool showColorPanel = false;
+  bool showAdjustmentsPanel = false;
+  bool showTimeline = false;
+  bool showAssetsPanel = false;
+  Uint8List? clipboardPixels;
+  int clipboardWidth = 0;
+  int clipboardHeight = 0;
+  List<LayerStyle>? copiedLayerStyles;
+  Uint8List? _previewOriginal;
+  Uint8List? liquifyOriginal;
 
   TrackLimits get limits => prefs.limits;
 
@@ -125,7 +152,141 @@ class EditorController extends ChangeNotifier {
 
   void setTool(KotaTool next) {
     tool = next;
+    if (next == KotaTool.pencil) {
+      brush.hardness = 1;
+      brush.flow = 1;
+      brush.spacing = 0.08;
+    } else if (next == KotaTool.airbrush) {
+      brush.hardness = 0.12;
+      brush.flow = 0.35;
+      brush.spacing = 0.12;
+    }
     notifyListeners();
+  }
+
+  void swapColors() {
+    final previous = color;
+    color = backgroundColor;
+    backgroundColor = previous;
+    colorB = backgroundColor;
+    notifyListeners();
+  }
+
+  void resetDefaultColors() {
+    color = 0xFF000000;
+    backgroundColor = 0xFFFFFFFF;
+    colorB = backgroundColor;
+    notifyListeners();
+  }
+
+  void setForeground(int value) {
+    color = value;
+    notifyListeners();
+  }
+
+  void setBackground(int value) {
+    backgroundColor = value;
+    colorB = value;
+    notifyListeners();
+  }
+
+  void addCustomSwatch([int? value]) {
+    final next = value ?? color;
+    if (!customSwatches.contains(next)) {
+      customSwatches.add(next);
+      notifyListeners();
+    }
+  }
+
+  void setZoomPercent(double percent) {
+    viewScale = (percent / 100).clamp(0.1, 16);
+    notifyListeners();
+  }
+
+  String get documentTabLabel {
+    final zoom = (viewScale * 100).toStringAsFixed(viewScale * 100 == (viewScale * 100).roundToDouble() ? 0 : 2);
+    return '${document.name}.kdp @ $zoom% (${document.activeLayer.name}, RGB/8)';
+  }
+
+  void _stashSession() {
+    if (sessions.isEmpty) {
+      sessions.add(DocumentSession(document, viewScale: viewScale, viewPan: viewPan));
+      activeSessionIndex = 0;
+      return;
+    }
+    sessions[activeSessionIndex]
+      ..document = document
+      ..viewScale = viewScale
+      ..viewPan = viewPan;
+  }
+
+  void _activateSession(int index) {
+    activeSessionIndex = index.clamp(0, sessions.length - 1);
+    final session = sessions[activeSessionIndex];
+    document = session.document;
+    viewScale = session.viewScale;
+    viewPan = session.viewPan;
+    undo.clear();
+    selection = null;
+  }
+
+  void openNewDocumentTab({
+    int? width,
+    int? height,
+    int dpi = 72,
+    int background = 0xFFF7F5EF,
+    String? name,
+  }) {
+    _stashSession();
+    final fitted = limits.clampCanvas(
+      width ?? (limits.lite ? 1280 : 1920),
+      height ?? (limits.lite ? 800 : 1080),
+    );
+    final untitled = sessions.where((s) => s.document.name.startsWith('Untitled')).length + 1;
+    final doc = KotaDocument(
+      width: fitted.width,
+      height: fitted.height,
+      dpi: dpi,
+      backgroundColor: background,
+      name: name ?? 'Untitled-$untitled',
+    );
+    sessions.add(DocumentSession(doc));
+    _activateSession(sessions.length - 1);
+    status = 'New canvas ${fitted.width}×${fitted.height} @ ${dpi}dpi';
+    notifyListeners();
+    refreshDisplay();
+  }
+
+  void switchDocumentTab(int index) {
+    if (index < 0 || index >= sessions.length || index == activeSessionIndex) return;
+    _stashSession();
+    _activateSession(index);
+    status = 'Switched to ${document.name}';
+    notifyListeners();
+    refreshDisplay();
+  }
+
+  void closeDocumentTab(int index) {
+    if (index < 0 || index >= sessions.length) return;
+    _stashSession();
+    sessions.removeAt(index);
+    if (sessions.isEmpty) {
+      final fitted = limits.clampCanvas(limits.lite ? 1280 : 1920, limits.lite ? 800 : 1080);
+      final doc = KotaDocument(width: fitted.width, height: fitted.height, name: 'Untitled-1');
+      sessions.add(DocumentSession(doc));
+      _activateSession(0);
+    } else {
+      var next = activeSessionIndex;
+      if (index < activeSessionIndex) {
+        next = activeSessionIndex - 1;
+      } else if (index == activeSessionIndex) {
+        next = index.clamp(0, sessions.length - 1);
+      }
+      _activateSession(next);
+    }
+    status = 'Closed document';
+    notifyListeners();
+    refreshDisplay();
   }
 
   void selectBrush(BrushPreset preset) {
@@ -134,29 +295,56 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void newDocument(int width, int height) {
+  void newDocument(int width, int height, {int dpi = 72, int backgroundColor = 0xFFF7F5EF, String name = 'Untitled'}) {
     final fitted = limits.clampCanvas(width, height);
-    document = KotaDocument(width: fitted.width, height: fitted.height);
+    document = KotaDocument(
+      width: fitted.width,
+      height: fitted.height,
+      dpi: dpi,
+      backgroundColor: backgroundColor,
+      name: name,
+    );
+    sessions
+      ..clear()
+      ..add(DocumentSession(document));
+    activeSessionIndex = 0;
     undo.clear();
     selection = null;
-    status = 'New canvas ${fitted.width}×${fitted.height}';
+    viewScale = 1;
+    viewPan = Offset.zero;
+    status = 'New canvas ${fitted.width}×${fitted.height} @ ${dpi}dpi';
     refreshDisplay();
   }
 
   void addLayer() {
-    document.layers.add(KotaLayer(
-      name: 'Layer ${document.layers.length + 1}',
-      width: document.width,
-      height: document.height,
-    ));
-    document.activeLayerIndex = document.layers.length - 1;
+    addLayerAbove();
+  }
+
+  void addLayerAbove() {
+    final insertAt = (document.activeLayerIndex + 1).clamp(0, document.layers.length);
+    document.layers.insert(
+      insertAt,
+      KotaLayer(
+        name: 'Layer ${document.layers.length + 1}',
+        width: document.width,
+        height: document.height,
+      ),
+    );
+    document.activeLayerIndex = insertAt;
+    touch();
     refreshDisplay();
+  }
+
+  void selectLayer(int index) {
+    document.activeLayerIndex = index;
+    touch();
   }
 
   void duplicateLayer() {
     final copy = document.activeLayer.duplicate();
     document.layers.insert(document.activeLayerIndex + 1, copy);
     document.activeLayerIndex += 1;
+    touch();
     refreshDisplay();
   }
 
@@ -164,6 +352,7 @@ class EditorController extends ChangeNotifier {
     if (document.layers.length <= 1) return;
     document.layers.removeAt(document.activeLayerIndex);
     document.activeLayerIndex = document.activeLayerIndex.clamp(0, document.layers.length - 1);
+    touch();
     refreshDisplay();
   }
 
@@ -201,7 +390,10 @@ class EditorController extends ChangeNotifier {
       LayerStyleRenderer.enabledOrder(document.activeLayer.styles);
 
   void beginStroke(StrokePoint point) {
-    if (document.activeLayer.locked) return;
+    if (tool == KotaTool.hand || tool == KotaTool.zoom) return;
+    final layer = document.activeLayer;
+    if (layer.locked || layer.lockPixels) return;
+    if (tool == KotaTool.move && layer.lockPosition) return;
     _beforeStroke = undo.snapshot(document, document.activeLayer.id);
     _stroke
       ..clear()
@@ -224,6 +416,7 @@ class EditorController extends ChangeNotifier {
     _beforeStroke = null;
     _stroke.clear();
     _dragStart = null;
+    liquifyOriginal = null;
     refreshDisplay();
   }
 
@@ -231,13 +424,15 @@ class EditorController extends ChangeNotifier {
     final layer = document.activeLayer;
     switch (tool) {
       case KotaTool.brush:
+      case KotaTool.pencil:
+      case KotaTool.airbrush:
         BrushEngine.stamp(
           pixels: layer.pixels,
           width: document.width,
           height: document.height,
           x: point.x,
           y: point.y,
-          pressure: point.pressure,
+          pressure: prefs.pressureSensitivity ? point.pressure : 1,
           tilt: point.tilt,
           settings: brush,
           color: color,
@@ -253,7 +448,7 @@ class EditorController extends ChangeNotifier {
           height: document.height,
           x: point.x,
           y: point.y,
-          pressure: point.pressure,
+          pressure: prefs.pressureSensitivity ? point.pressure : 1,
           tilt: point.tilt,
           settings: brush,
           color: color,
@@ -275,6 +470,7 @@ class EditorController extends ChangeNotifier {
         }
         break;
       case KotaTool.liquify:
+        liquifyOriginal ??= Uint8List.fromList(layer.pixels);
         Liquify.deform(
           pixels: layer.pixels,
           width: document.width,
@@ -286,6 +482,7 @@ class EditorController extends ChangeNotifier {
           mode: liquifyMode,
           dirX: _stroke.length >= 2 ? point.x - _stroke[_stroke.length - 2].x : 0,
           dirY: _stroke.length >= 2 ? point.y - _stroke[_stroke.length - 2].y : 0,
+          reconstructTo: liquifyOriginal,
         );
         break;
       case KotaTool.retouch:
@@ -300,6 +497,13 @@ class EditorController extends ChangeNotifier {
           liquifyMode: liquifyMode,
         );
         break;
+      case KotaTool.blur:
+      case KotaTool.sharpen:
+      case KotaTool.dodge:
+      case KotaTool.burn:
+      case KotaTool.sponge:
+        _applyToneStroke(layer.pixels, point);
+        break;
       default:
         break;
     }
@@ -313,6 +517,8 @@ class EditorController extends ChangeNotifier {
     final layer = document.activeLayer;
     switch (tool) {
       case KotaTool.brush:
+      case KotaTool.pencil:
+      case KotaTool.airbrush:
       case KotaTool.eraser:
         BrushEngine.paintStroke(
           pixels: layer.pixels,
@@ -357,6 +563,27 @@ class EditorController extends ChangeNotifier {
           start.y.round(),
           end.x.round(),
           end.y.round(),
+        );
+        break;
+      case KotaTool.selectEllipse:
+        selection = SelectionMask.ellipse(
+          document.width,
+          document.height,
+          start.x.round(),
+          start.y.round(),
+          end.x.round(),
+          end.y.round(),
+        );
+        break;
+      case KotaTool.magicWand:
+        final raster = composite;
+        selection = SelectionMask.wand(
+          pixels: raster.pixels,
+          width: document.width,
+          height: document.height,
+          x: start.x.round(),
+          y: start.y.round(),
+          tolerance: fillTolerance.round(),
         );
         break;
       case KotaTool.selectLasso:
@@ -494,6 +721,13 @@ class EditorController extends ChangeNotifier {
     try {
       final opened = DocumentIo.open(bytes, filename: filename);
       document = opened.document;
+      _stashSession();
+      if (sessions.isEmpty) {
+        sessions.add(DocumentSession(document));
+        activeSessionIndex = 0;
+      } else {
+        sessions[activeSessionIndex] = DocumentSession(document);
+      }
       undo.clear();
       selection = null;
       status = 'Opened ${document.name} (${opened.format})';
@@ -693,6 +927,593 @@ class EditorController extends ChangeNotifier {
     refreshDisplay();
   }
 
+  void addTextLayer({String text = 'KotaPro'}) {
+    pendingText = text;
+    final layer = KotaLayer(
+      name: text,
+      width: document.width,
+      height: document.height,
+      kind: LayerKind.text,
+      text: text,
+    );
+    document.layers.add(layer);
+    document.activeLayerIndex = document.layers.length - 1;
+    _rasterizeText(layer, 48, 48);
+    status = 'Text layer created';
+    refreshDisplay();
+  }
+
+  void addGroup() {
+    document.layers.add(KotaLayer(
+      name: 'Group ${document.layers.length + 1}',
+      width: document.width,
+      height: document.height,
+    ));
+    document.activeLayerIndex = document.layers.length - 1;
+    refreshDisplay();
+  }
+
+  void renameLayer(String name) {
+    document.activeLayer.name = name;
+    touch();
+  }
+
+  void rasterizeLayer() {
+    document.activeLayer.kind = LayerKind.raster;
+    document.activeLayer.text = null;
+    status = 'Layer rasterized';
+    refreshDisplay();
+  }
+
+  void mergeVisible() {
+    Compositor.mergeVisible(document);
+    refreshDisplay();
+  }
+
+  void setClippingMask(bool value) {
+    document.activeLayer.clippingMask = value;
+    refreshDisplay();
+  }
+
+  void addLayerMask() {
+    document.activeLayer.enableMask();
+    refreshDisplay();
+  }
+
+  void releaseClippingMask() {
+    document.activeLayer.clippingMask = false;
+    refreshDisplay();
+  }
+
+  void copyLayer() {
+    clipboardPixels = Uint8List.fromList(document.activeLayer.pixels);
+    clipboardWidth = document.width;
+    clipboardHeight = document.height;
+    status = 'Copied layer';
+    notifyListeners();
+  }
+
+  void copyMerged() {
+    final raster = composite;
+    clipboardPixels = Uint8List.fromList(raster.pixels);
+    clipboardWidth = raster.width;
+    clipboardHeight = raster.height;
+    status = 'Copied merged';
+    notifyListeners();
+  }
+
+  void copyLayerStyle() {
+    copiedLayerStyles = document.activeLayer.styles.map((s) => s.copy()).toList();
+    status = 'Copied layer style';
+    notifyListeners();
+  }
+
+  void pasteLayerStyle() {
+    if (copiedLayerStyles == null) return;
+    document.activeLayer.styles = copiedLayerStyles!.map((s) => s.copy()).toList();
+    status = 'Pasted layer style';
+    touch();
+    refreshDisplay();
+  }
+
+  void clearLayerStyle() {
+    for (final style in document.activeLayer.styles) {
+      style.enabled = false;
+    }
+    status = 'Cleared layer style';
+    touch();
+    refreshDisplay();
+  }
+
+  bool get hasCopiedLayerStyle => copiedLayerStyles != null && copiedLayerStyles!.isNotEmpty;
+
+  bool get activeLayerHasEnabledStyles => document.activeLayer.styles.any((s) => s.enabled);
+
+  void layerViaCopy() {
+    _layerVia(cut: false);
+  }
+
+  void layerViaCut() {
+    _layerVia(cut: true);
+  }
+
+  void _layerVia({required bool cut}) {
+    final src = document.activeLayer;
+    final layer = KotaLayer(
+      name: cut ? '${src.name} cut' : '${src.name} copy',
+      width: document.width,
+      height: document.height,
+    );
+    for (var p = 0; p < document.width * document.height; p++) {
+      if (selection != null && selection![p] == 0) continue;
+      final i = p * 4;
+      layer.pixels[i] = src.pixels[i];
+      layer.pixels[i + 1] = src.pixels[i + 1];
+      layer.pixels[i + 2] = src.pixels[i + 2];
+      layer.pixels[i + 3] = src.pixels[i + 3];
+      if (cut) {
+        src.pixels[i] = 0;
+        src.pixels[i + 1] = 0;
+        src.pixels[i + 2] = 0;
+        src.pixels[i + 3] = 0;
+      }
+    }
+    document.layers.insert(document.activeLayerIndex + 1, layer);
+    document.activeLayerIndex += 1;
+    touch();
+    refreshDisplay();
+  }
+
+  void cutLayer() {
+    copyLayer();
+    clearLayer();
+  }
+
+  void pasteLayer() {
+    if (clipboardPixels == null) return;
+    final layer = KotaLayer(
+      name: 'Pasted',
+      width: document.width,
+      height: document.height,
+    );
+    final w = mathMin(clipboardWidth, document.width);
+    final h = mathMin(clipboardHeight, document.height);
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        final si = (y * clipboardWidth + x) * 4;
+        final di = (y * document.width + x) * 4;
+        layer.pixels[di] = clipboardPixels![si];
+        layer.pixels[di + 1] = clipboardPixels![si + 1];
+        layer.pixels[di + 2] = clipboardPixels![si + 2];
+        layer.pixels[di + 3] = clipboardPixels![si + 3];
+      }
+    }
+    document.layers.add(layer);
+    document.activeLayerIndex = document.layers.length - 1;
+    refreshDisplay();
+  }
+
+  void clearLayer() {
+    DocumentOps.clearLayer(document.activeLayer, selection: selection);
+    refreshDisplay();
+  }
+
+  void fillLayer() {
+    DocumentOps.fillLayer(document.activeLayer, color, selection: selection);
+    refreshDisplay();
+  }
+
+  void strokeLayer({int size = 3}) {
+    DocumentOps.strokeSelection(document.activeLayer, selection, color, size);
+    refreshDisplay();
+  }
+
+  void selectAll() {
+    selection = Uint8List.fromList(List<int>.filled(document.width * document.height, 255));
+    status = 'Selected all';
+    notifyListeners();
+  }
+
+  void deselect() {
+    selection = null;
+    status = 'Deselected';
+    notifyListeners();
+  }
+
+  void invertSelection() {
+    final mask = selection ?? Uint8List(document.width * document.height);
+    for (var i = 0; i < mask.length; i++) {
+      mask[i] = 255 - mask[i];
+    }
+    selection = mask;
+    notifyListeners();
+  }
+
+  void featherSelection({int radius = 4}) {
+    if (selection == null) return;
+    final src = Uint8List.fromList(selection!);
+    final w = document.width;
+    final h = document.height;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var sum = 0, n = 0;
+        for (var oy = -radius; oy <= radius; oy++) {
+          for (var ox = -radius; ox <= radius; ox++) {
+            final xx = (x + ox).clamp(0, w - 1);
+            final yy = (y + oy).clamp(0, h - 1);
+            sum += src[yy * w + xx];
+            n++;
+          }
+        }
+        selection![y * w + x] = (sum / n).round();
+      }
+    }
+    notifyListeners();
+  }
+
+  void expandSelection({int radius = 2}) {
+    _morphSelection(radius: radius, expand: true);
+  }
+
+  void contractSelection({int radius = 2}) {
+    _morphSelection(radius: radius, expand: false);
+  }
+
+  void _morphSelection({required int radius, required bool expand}) {
+    if (selection == null) return;
+    final src = Uint8List.fromList(selection!);
+    final w = document.width;
+    final h = document.height;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var hit = expand ? 0 : 255;
+        for (var oy = -radius; oy <= radius; oy++) {
+          for (var ox = -radius; ox <= radius; ox++) {
+            if (ox * ox + oy * oy > radius * radius) continue;
+            final xx = x + ox;
+            final yy = y + oy;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) {
+              if (!expand) hit = 0;
+              continue;
+            }
+            final v = src[yy * w + xx];
+            hit = expand ? (v > hit ? v : hit) : (v < hit ? v : hit);
+          }
+        }
+        selection![y * w + x] = hit;
+      }
+    }
+    notifyListeners();
+  }
+
+  void resizeCanvas(int width, int height) {
+    final fitted = limits.clampCanvas(width, height);
+    DocumentOps.resizeCanvas(document, fitted.width, fitted.height);
+    selection = null;
+    refreshDisplay();
+  }
+
+  void resizeImage(int width, int height) {
+    final fitted = limits.clampCanvas(width, height);
+    DocumentOps.resizeImage(document, fitted.width, fitted.height);
+    selection = null;
+    refreshDisplay();
+  }
+
+  void rotateCanvas(int quarterTurns) {
+    DocumentOps.rotateCanvas(document, quarterTurns);
+    selection = null;
+    refreshDisplay();
+  }
+
+  void flipCanvas({required bool horizontal}) {
+    DocumentOps.flipCanvas(document, horizontal: horizontal);
+    refreshDisplay();
+  }
+
+  void transformActiveLayer({
+    double scaleX = 1,
+    double scaleY = 1,
+    double rotationDeg = 0,
+    double skewX = 0,
+    double skewY = 0,
+    bool flipH = false,
+    bool flipV = false,
+  }) {
+    DocumentOps.transformLayer(
+      document.activeLayer,
+      scaleX: scaleX,
+      scaleY: scaleY,
+      rotationDeg: rotationDeg,
+      skewX: skewX,
+      skewY: skewY,
+      flipH: flipH,
+      flipV: flipV,
+    );
+    refreshDisplay();
+  }
+
+  void commitPixelEdit(void Function(Uint8List pixels) edit) {
+    final before = undo.snapshot(document, document.activeLayer.id);
+    edit(document.activeLayer.pixels);
+    final after = undo.snapshot(document, document.activeLayer.id);
+    undo.push(layerId: document.activeLayer.id, beforePng: before, afterPng: after);
+    touch();
+    refreshDisplay();
+  }
+
+  void bringToFront() {
+    final index = document.activeLayerIndex;
+    if (index >= document.layers.length - 1) return;
+    reorderLayer(index, document.layers.length - 1);
+  }
+
+  void bringForward() {
+    final index = document.activeLayerIndex;
+    if (index >= document.layers.length - 1) return;
+    reorderLayer(index, index + 1);
+  }
+
+  void sendBackward() {
+    final index = document.activeLayerIndex;
+    if (index <= 0) return;
+    reorderLayer(index, index - 1);
+  }
+
+  void sendToBack() {
+    final index = document.activeLayerIndex;
+    if (index <= 0) return;
+    reorderLayer(index, 0);
+  }
+
+  void alignActiveLayer(String edge) {
+    commitPixelEdit((_) => DocumentOps.alignLayer(document.activeLayer, edge: edge));
+  }
+
+  void fitActiveLayer({required bool fillFrame, required bool proportional}) {
+    commitPixelEdit((_) => DocumentOps.fitLayerContent(
+          document.activeLayer,
+          fillFrame: fillFrame,
+          proportional: proportional,
+        ));
+  }
+
+  void scaleFitToCanvas() {
+    fitActiveLayer(fillFrame: false, proportional: true);
+  }
+
+  void applyInvert() {
+    commitPixelEdit(Filters.invert);
+  }
+
+  void applyDesaturate() {
+    commitPixelEdit(Filters.desaturate);
+  }
+
+  void applyAutoContrast() {
+    commitPixelEdit(Filters.autoContrast);
+  }
+
+  void applyBrightnessContrast({double brightness = 0.08, double contrast = 0.12}) {
+    commitPixelEdit((pixels) => Filters.brightnessContrast(pixels, brightness: brightness, contrast: contrast));
+  }
+
+  void toggleLayerMask() {
+    if (document.activeLayer.mask == null) {
+      document.activeLayer.enableMask();
+    } else {
+      document.activeLayer.mask = null;
+    }
+    touch();
+    refreshDisplay();
+  }
+
+  void toggleClippingMask() {
+    document.activeLayer.clippingMask = !document.activeLayer.clippingMask;
+    touch();
+    refreshDisplay();
+  }
+
+  void applySmoothSkin({double strength = 0.55}) {
+    commitPixelEdit((pixels) => Retouch.smoothSkin(pixels, document.width, document.height, strength: strength));
+  }
+
+  void applyWhitenBrighten({double amount = 0.28}) {
+    commitPixelEdit((pixels) => Retouch.whitenBrighten(pixels, amount: amount));
+  }
+
+  void applyDetailPop({double strength = 6}) {
+    commitPixelEdit((pixels) => Retouch.detailPop(pixels, document.width, document.height, strength: strength));
+  }
+
+  void applyMatteDeShine({double amount = 0.35}) {
+    commitPixelEdit((pixels) => Retouch.matteDeShine(pixels, amount: amount));
+  }
+
+  void applyGlamourGlow({double amount = 0.28}) {
+    commitPixelEdit((pixels) => Retouch.glamourGlow(pixels, document.width, document.height, amount: amount));
+  }
+
+  void openRetouchMode(RetouchKind kind) {
+    retouchKind = kind;
+    setTool(KotaTool.retouch);
+    setWorkspace(WorkspaceMode.photo);
+  }
+
+  void openLiquifyReshape() {
+    liquifyMode = LiquifyMode.push;
+    retouchKind = RetouchKind.reshape;
+    setTool(KotaTool.liquify);
+  }
+
+  Future<void> exportPrintReady() async {
+    document.dpi = 300;
+    status = 'Print-ready export at 300 DPI';
+    notifyListeners();
+    await exportRaster(RasterExportFormat.png);
+  }
+
+  void _applyToneStroke(Uint8List pixels, StrokePoint point) {
+    final radius = brush.size.clamp(2, 64).round();
+    final cx = point.x.round();
+    final cy = point.y.round();
+    for (var y = cy - radius; y <= cy + radius; y++) {
+      for (var x = cx - radius; x <= cx + radius; x++) {
+        if (x < 0 || y < 0 || x >= document.width || y >= document.height) continue;
+        final dx = x - cx;
+        final dy = y - cy;
+        if (dx * dx + dy * dy > radius * radius) continue;
+        final i = (y * document.width + x) * 4;
+        if (pixels[i + 3] == 0) continue;
+        switch (tool) {
+          case KotaTool.dodge:
+            pixels[i] = (pixels[i] + 10).clamp(0, 255);
+            pixels[i + 1] = (pixels[i + 1] + 10).clamp(0, 255);
+            pixels[i + 2] = (pixels[i + 2] + 10).clamp(0, 255);
+            break;
+          case KotaTool.burn:
+            pixels[i] = (pixels[i] - 10).clamp(0, 255);
+            pixels[i + 1] = (pixels[i + 1] - 10).clamp(0, 255);
+            pixels[i + 2] = (pixels[i + 2] - 10).clamp(0, 255);
+            break;
+          case KotaTool.sponge:
+            final gray = ((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3).round();
+            pixels[i] = ((pixels[i] + gray) / 2).round();
+            pixels[i + 1] = ((pixels[i + 1] + gray) / 2).round();
+            pixels[i + 2] = ((pixels[i + 2] + gray) / 2).round();
+            break;
+          case KotaTool.blur:
+            pixels[i] = ((pixels[i] + 128) / 2).round();
+            pixels[i + 1] = ((pixels[i + 1] + 128) / 2).round();
+            pixels[i + 2] = ((pixels[i + 2] + 128) / 2).round();
+            break;
+          case KotaTool.sharpen:
+            pixels[i] = (pixels[i] + (pixels[i] - 128) ~/ 6).clamp(0, 255);
+            pixels[i + 1] = (pixels[i + 1] + (pixels[i + 1] - 128) ~/ 6).clamp(0, 255);
+            pixels[i + 2] = (pixels[i + 2] + (pixels[i + 2] - 128) ~/ 6).clamp(0, 255);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
+  void resetTransform() {
+    DocumentOps.resetTransform(document.activeLayer);
+    refreshDisplay();
+  }
+
+  void zoomIn() {
+    viewScale = (viewScale * 1.25).clamp(0.1, 16);
+    notifyListeners();
+  }
+
+  void zoomOut() {
+    viewScale = (viewScale / 1.25).clamp(0.1, 16);
+    notifyListeners();
+  }
+
+  void fitOnScreen() {
+    viewScale = 1;
+    viewPan = Offset.zero;
+    notifyListeners();
+  }
+
+  void actualPixels() {
+    viewScale = 1;
+    viewPan = Offset.zero;
+    notifyListeners();
+  }
+
+  void resetWorkspace() {
+    showLayersPanel = true;
+    showBrushesPanel = true;
+    showColorPanel = false;
+    showAdjustmentsPanel = false;
+    showTimeline = false;
+    show3d = false;
+    showAssetsPanel = false;
+    showReference = false;
+    workspace = WorkspaceMode.studio;
+    notifyListeners();
+  }
+
+  void beginFilterPreview() {
+    _previewOriginal = Uint8List.fromList(document.activeLayer.pixels);
+  }
+
+  void previewFilter(void Function(Uint8List pixels) apply) {
+    if (_previewOriginal == null) {
+      beginFilterPreview();
+    }
+    document.activeLayer.pixels = Uint8List.fromList(_previewOriginal!);
+    apply(document.activeLayer.pixels);
+    refreshDisplay();
+  }
+
+  void commitFilterPreview() {
+    if (_previewOriginal == null) return;
+    final after = undo.snapshot(document, document.activeLayer.id);
+    undo.push(
+      layerId: document.activeLayer.id,
+      beforePng: _encodePreview(_previewOriginal!),
+      afterPng: after,
+    );
+    _previewOriginal = null;
+    status = 'Filter applied';
+    notifyListeners();
+  }
+
+  void cancelFilterPreview() {
+    if (_previewOriginal != null) {
+      document.activeLayer.pixels = Uint8List.fromList(_previewOriginal!);
+    }
+    _previewOriginal = null;
+    refreshDisplay();
+  }
+
+  Uint8List _encodePreview(Uint8List pixels) {
+    return ImageCodec.encodePng(pixels, document.width, document.height);
+  }
+
+  void applyUnsharp({double amount = 0.8, double radius = 2}) {
+    Filters.unsharpMask(document.activeLayer.pixels, document.width, document.height, amount: amount, radius: radius);
+    refreshDisplay();
+  }
+
+  void applyLevels({double black = 0, double white = 1, double gamma = 1}) {
+    Filters.levels(document.activeLayer.pixels, black: black, white: white, gamma: gamma);
+    refreshDisplay();
+  }
+
+  void applyHueSaturation({double hue = 0, double saturation = 0, double lightness = 0}) {
+    Filters.hueSaturation(document.activeLayer.pixels, hue: hue, saturation: saturation, lightness: lightness);
+    refreshDisplay();
+  }
+
+  void applyColorBalance({double cyanRed = 0, double magentaGreen = 0, double yellowBlue = 0}) {
+    Filters.colorBalance(
+      document.activeLayer.pixels,
+      cyanRed: cyanRed,
+      magentaGreen: magentaGreen,
+      yellowBlue: yellowBlue,
+    );
+    refreshDisplay();
+  }
+
+  void applyAutoTone() {
+    Filters.autoTone(document.activeLayer.pixels);
+    refreshDisplay();
+  }
+
+  void applyCurves() {
+    PhotoEngine.apply(document.activeLayer.pixels, document.width, document.height, document.photo);
+    refreshDisplay();
+  }
+
+  int mathMin(int a, int b) => a < b ? a : b;
+
   void commitPhotoToLayer() {
     PhotoEngine.apply(document.activeLayer.pixels, document.width, document.height, document.photo);
     document.photo.reset();
@@ -796,4 +1617,12 @@ class EditorController extends ChangeNotifier {
       }
     }
   }
+}
+
+class DocumentSession {
+  DocumentSession(this.document, {this.viewScale = 1, this.viewPan = Offset.zero});
+
+  KotaDocument document;
+  double viewScale;
+  Offset viewPan;
 }

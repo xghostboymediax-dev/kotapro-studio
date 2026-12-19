@@ -31,10 +31,12 @@ class KotaDocument {
     this.currentFrame = 0,
     PhotoSettings? photo,
     this.name = 'Untitled',
+    this.dpi = 72,
+    this.backgroundColor = 0xFFF7F5EF,
   })  : layers = layers ??
             <KotaLayer>[
               KotaLayer(name: 'Background', width: width, height: height)
-                ..pixels = _filled(width, height, 0xFFF7F5EF),
+                ..pixels = _filled(width, height, backgroundColor),
               KotaLayer(name: 'Layer 1', width: width, height: height),
             ],
         frames = frames ?? <AnimFrame>[],
@@ -48,6 +50,8 @@ class KotaDocument {
   int currentFrame;
   PhotoSettings photo;
   String name;
+  int dpi;
+  int backgroundColor;
   Uint8List? embeddedPhoto;
 
   int get activeLayerIndex {
@@ -90,6 +94,8 @@ class KotaDocument {
       currentFrame: currentFrame,
       photo: photo.copy(),
       name: name,
+      dpi: dpi,
+      backgroundColor: backgroundColor,
     )..embeddedPhoto =
         embeddedPhoto == null ? null : Uint8List.fromList(embeddedPhoto!);
   }

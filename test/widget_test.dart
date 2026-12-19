@@ -33,7 +33,7 @@ void main() {
     await tester.tap(find.text('Studio'));
     await tester.pumpAndSettle();
     expect(find.text('Layers'), findsWidgets);
-    expect(find.text('Brushes'), findsWidgets);
+    expect(find.text('Libraries'), findsWidgets);
     expect(find.text('Styles'), findsWidgets);
   });
 

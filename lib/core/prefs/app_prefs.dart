@@ -18,6 +18,9 @@ class AppPrefs extends ChangeNotifier {
     this.accent = KotaBrand.vermilion,
     this.memorySaver = false,
     this.eulaAccepted = false,
+    this.pressureSensitivity = true,
+    this.brushCursor = true,
+    this.defaultSaveFormat = 'kdp',
     Set<String>? favoriteBrushIds,
   })  : defaultMode = defaultMode ??
             (TrackLimits.current.defaultSimpleMode
@@ -32,6 +35,9 @@ class AppPrefs extends ChangeNotifier {
   Color accent;
   bool memorySaver;
   bool eulaAccepted;
+  bool pressureSensitivity;
+  bool brushCursor;
+  String defaultSaveFormat;
   final Set<String> favoriteBrushIds;
 
   TrackLimits get limits => TrackLimits.current.withMemorySaver(memorySaver);
@@ -52,6 +58,9 @@ class AppPrefs extends ChangeNotifier {
         accent: Color(store.getInt('accent') ?? KotaBrand.vermilion.toARGB32()),
         memorySaver: store.getBool('memorySaver') ?? false,
         eulaAccepted: store.getBool('eulaAccepted') ?? false,
+        pressureSensitivity: store.getBool('pressureSensitivity') ?? true,
+        brushCursor: store.getBool('brushCursor') ?? true,
+        defaultSaveFormat: store.getString('defaultSaveFormat') ?? 'kdp',
         favoriteBrushIds: fav.toSet(),
       );
     } catch (_) {
@@ -75,10 +84,26 @@ class AppPrefs extends ChangeNotifier {
       await store.setInt('accent', accent.toARGB32());
       await store.setBool('memorySaver', memorySaver);
       await store.setBool('eulaAccepted', eulaAccepted);
+      await store.setBool('pressureSensitivity', pressureSensitivity);
+      await store.setBool('brushCursor', brushCursor);
+      await store.setString('defaultSaveFormat', defaultSaveFormat);
       await store.setStringList('favoriteBrushIds', favoriteBrushIds.toList());
     } catch (_) {
       // Tests and headless environments may not provide a preference store.
     }
+  }
+
+  void resetDefaults() {
+    theme = KotaThemeKind.dark;
+    defaultMode = TrackLimits.current.defaultSimpleMode ? WorkspaceMode.simple : WorkspaceMode.studio;
+    toolbarSide = ToolbarSide.left;
+    uiScale = 1.0;
+    accent = KotaBrand.vermilion;
+    memorySaver = false;
+    pressureSensitivity = true;
+    brushCursor = true;
+    defaultSaveFormat = 'kdp';
+    persist();
   }
 
   void toggleFavorite(String brushId) {

@@ -55,6 +55,60 @@ class Retouch {
     }
   }
 
+  static void smoothSkin(Uint8List pixels, int w, int h, {double strength = 0.55}) {
+    final copy = Uint8List.fromList(pixels);
+    Filters.blur(copy, w, h, BlurKind.surface, amount: 2 + strength * 4);
+    final mix = strength.clamp(0.05, 1.0);
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      pixels[i] = clamp8(pixels[i] * (1 - mix) + copy[i] * mix);
+      pixels[i + 1] = clamp8(pixels[i + 1] * (1 - mix) + copy[i + 1] * mix);
+      pixels[i + 2] = clamp8(pixels[i + 2] * (1 - mix) + copy[i + 2] * mix);
+    }
+  }
+
+  static void whitenBrighten(Uint8List pixels, {double amount = 0.28}) {
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      final lum = luminance(pixels[i], pixels[i + 1], pixels[i + 2]);
+      if (lum < 0.45) continue;
+      final lift = amount * ((lum - 0.45) / 0.55);
+      pixels[i] = clamp8(pixels[i] + (255 - pixels[i]) * lift);
+      pixels[i + 1] = clamp8(pixels[i + 1] + (255 - pixels[i + 1]) * lift);
+      pixels[i + 2] = clamp8(pixels[i + 2] + (255 - pixels[i + 2]) * lift * 0.92);
+    }
+  }
+
+  static void detailPop(Uint8List pixels, int w, int h, {double strength = 6}) {
+    Filters.clarify(pixels, w, h, strength: strength.clamp(1, 10));
+  }
+
+  static void matteDeShine(Uint8List pixels, {double amount = 0.35}) {
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      final lum = luminance(pixels[i], pixels[i + 1], pixels[i + 2]);
+      if (lum < 0.62) continue;
+      final t = amount * ((lum - 0.62) / 0.38);
+      pixels[i] = clamp8(pixels[i] * (1 - t * 0.18));
+      pixels[i + 1] = clamp8(pixels[i + 1] * (1 - t * 0.16));
+      pixels[i + 2] = clamp8(pixels[i + 2] * (1 - t * 0.12));
+    }
+  }
+
+  static void glamourGlow(Uint8List pixels, int w, int h, {double amount = 0.28}) {
+    final copy = Uint8List.fromList(pixels);
+    Filters.blur(copy, w, h, BlurKind.gaussian, amount: 4);
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      final lum = luminance(copy[i], copy[i + 1], copy[i + 2]);
+      if (lum < 0.5) continue;
+      final t = amount * lum;
+      pixels[i] = clamp8(pixels[i] + (255 - pixels[i]) * t * 0.35 + 8 * t);
+      pixels[i + 1] = clamp8(pixels[i + 1] + (220 - pixels[i + 1]) * t * 0.22);
+      pixels[i + 2] = clamp8(pixels[i + 2] + (180 - pixels[i + 2]) * t * 0.12);
+    }
+  }
+
   static void _mixAlong(
     Uint8List dst,
     Uint8List src,

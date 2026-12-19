@@ -26,7 +26,7 @@ class Compositor {
       if (layer.clippingMask && clipBase != null) {
         pixels = _applyMask(pixels, clipBase);
       }
-      _blendLayer(out.pixels, pixels, layer.opacity, layer);
+      _blendLayer(out.pixels, pixels, layer.opacity * layer.fill, layer);
       if (!layer.clippingMask) {
         clipBase = _alphaOf(layer.pixels);
       }
@@ -83,12 +83,29 @@ class Compositor {
         styled[i],
         styled[i + 1],
         styled[i + 2],
-        (styled[i + 3] / 255.0) * upper.opacity,
+        (styled[i + 3] / 255.0) * upper.opacity * upper.fill,
         upper.blendMode,
       );
     }
     doc.layers.removeAt(index);
     doc.activeLayerIndex = index - 1;
+  }
+
+  static void mergeVisible(KotaDocument doc) {
+    final visible = doc.layers.where((l) => l.visible).toList();
+    if (visible.length <= 1) {
+      return;
+    }
+    final flat = composite(doc);
+    final merged = KotaLayer(
+      name: 'Merged',
+      width: doc.width,
+      height: doc.height,
+      pixels: flat.pixels,
+    );
+    doc.layers.removeWhere((l) => l.visible);
+    doc.layers.add(merged);
+    doc.activeLayerIndex = doc.layers.length - 1;
   }
 
   static void flatten(KotaDocument doc) {
