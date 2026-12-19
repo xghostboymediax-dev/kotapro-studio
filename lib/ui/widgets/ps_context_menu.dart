@@ -13,20 +13,6 @@ import '../dialogs/retouch_studio_dialog.dart';
 import 'compact_controls.dart';
 import 'ps_cascade_menu.dart';
 
-bool isPaintTool(KotaTool tool) {
-  switch (tool) {
-    case KotaTool.brush:
-    case KotaTool.eraser:
-    case KotaTool.smudge:
-    case KotaTool.retouch:
-    case KotaTool.liquify:
-      return true;
-    default:
-      return false;
-  }
-}
-
-bool isSelectTool(KotaTool tool) => tool == KotaTool.selectRect || tool == KotaTool.selectLasso;
 
 Future<void> showCanvasContextMenu({
   required BuildContext context,

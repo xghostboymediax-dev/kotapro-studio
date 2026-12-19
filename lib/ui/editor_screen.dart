@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,17 +10,18 @@ import '../core/kp_limits.dart';
 import '../core/prefs/app_prefs.dart';
 import '../models/tools.dart';
 import '../state/editor_controller.dart';
-import 'dialogs/layer_style_dialog.dart';
+import 'dialogs/editor_dialogs.dart';
 import 'panels/animation_panel.dart';
 import 'panels/brushes_panel.dart';
-import 'panels/layers_panel.dart';
 import 'panels/photo_panel.dart';
+import 'panels/ps_studio_dock.dart';
 import 'panels/reference_3d.dart';
-import 'panels/styles_panel.dart';
-import 'widgets/compact_controls.dart';
 import 'widgets/file_drop_region.dart';
 import 'widgets/kota_canvas.dart';
+import 'widgets/ps_document_tabs.dart';
 import 'widgets/ps_menu_bar.dart';
+import 'widgets/ps_options_bar.dart';
+import 'widgets/ps_status_bar.dart';
 import 'widgets/tool_rail.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -32,8 +34,6 @@ class EditorScreen extends StatefulWidget {
 }
 
 class _EditorScreenState extends State<EditorScreen> {
-  int studioTab = 0;
-
   EditorController get c => widget.controller;
 
   @override
@@ -63,6 +63,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Widget build(BuildContext context) {
     final simple = c.workspace == WorkspaceMode.simple;
     final photo = c.workspace == WorkspaceMode.photo;
+    final studio = c.workspace == WorkspaceMode.studio;
     final rail = ToolRail(controller: c, simple: simple);
     final canvas = Stack(
       children: [
@@ -82,13 +83,19 @@ class _EditorScreenState extends State<EditorScreen> {
       ],
     );
 
-    final sidePanel = _studioSidePanel();
+    final canvasColumn = Column(
+      children: [
+        if (studio) PsDocumentTabs(controller: c, onNewTab: () => _newTab(context)),
+        Expanded(child: canvas),
+        if (studio && c.showTimeline) SizedBox(height: 180, child: AnimationPanel(controller: c)),
+      ],
+    );
 
     final body = photo
         ? Row(
             children: [
               rail,
-              Expanded(child: canvas),
+              Expanded(child: canvasColumn),
               SizedBox(width: 268, child: PhotoPanel(controller: c)),
             ],
           )
@@ -96,22 +103,15 @@ class _EditorScreenState extends State<EditorScreen> {
             ? Row(
                 children: [
                   if (c.prefs.toolbarSide == ToolbarSide.left) rail,
-                  Expanded(child: canvas),
+                  Expanded(child: canvasColumn),
                   if (c.prefs.toolbarSide == ToolbarSide.right) rail,
                 ],
               )
             : Row(
                 children: [
                   if (c.prefs.toolbarSide == ToolbarSide.left) rail,
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Expanded(child: canvas),
-                        if (c.showTimeline) SizedBox(height: 180, child: AnimationPanel(controller: c)),
-                      ],
-                    ),
-                  ),
-                  if (sidePanel != null) SizedBox(width: 268, child: sidePanel),
+                  Expanded(child: canvasColumn),
+                  PsStudioDock(controller: c),
                   if (c.prefs.toolbarSide == ToolbarSide.right) rail,
                 ],
               );
@@ -130,32 +130,59 @@ class _EditorScreenState extends State<EditorScreen> {
         },
         const SingleActivator(LogicalKeyboardKey.keyB): () => c.setTool(KotaTool.brush),
         const SingleActivator(LogicalKeyboardKey.keyE): () => c.setTool(KotaTool.eraser),
+        const SingleActivator(LogicalKeyboardKey.keyV): () => c.setTool(KotaTool.move),
+        const SingleActivator(LogicalKeyboardKey.keyM): () => c.setTool(KotaTool.selectRect),
+        const SingleActivator(LogicalKeyboardKey.keyL): () => c.setTool(KotaTool.selectLasso),
+        const SingleActivator(LogicalKeyboardKey.keyH): () => c.setTool(KotaTool.hand),
+        const SingleActivator(LogicalKeyboardKey.keyZ): () => c.setTool(KotaTool.zoom),
+        const SingleActivator(LogicalKeyboardKey.keyT): () => c.setTool(KotaTool.text),
+        const SingleActivator(LogicalKeyboardKey.keyD): c.resetDefaultColors,
+        const SingleActivator(LogicalKeyboardKey.keyX): c.swapColors,
       },
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          appBar: PreferredSize(
-            preferredSize: const Size.fromHeight(40),
-            child: PsMenuBar(
-              controller: c,
-              onToggleTimeline: () {
-                c.showTimeline = !c.showTimeline;
-                c.touch();
-              },
-            ),
-          ),
-          body: MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(c.prefs.uiScale)),
-            child: FileDropRegion(
-              onDrop: (bytes, name) => c.importBytes(bytes, filename: name),
-              child: body,
-            ),
+          body: Column(
+            children: [
+              PsMenuBar(
+                controller: c,
+                onToggleTimeline: () {
+                  c.showTimeline = !c.showTimeline;
+                  c.touch();
+                },
+              ),
+              if (studio) PsOptionsBar(controller: c),
+              Expanded(
+                child: MediaQuery(
+                  data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(c.prefs.uiScale)),
+                  child: FileDropRegion(
+                    onDrop: (bytes, name) => c.importBytes(bytes, filename: name),
+                    child: body,
+                  ),
+                ),
+              ),
+              if (studio) PsStatusBar(controller: c),
+            ],
           ),
           bottomNavigationBar: simple
               ? BottomAppBar(
                   child: Row(
                     children: [
-                      IconButton(onPressed: () => setState(() => studioTab = 0), icon: const Icon(Icons.layers)),
+                      IconButton(
+                        onPressed: () {
+                          showModalBottomSheet<void>(
+                            context: context,
+                            isScrollControlled: true,
+                            builder: (context) => SafeArea(
+                              child: SizedBox(
+                                height: MediaQuery.of(context).size.height * 0.7,
+                                child: BrushesPanel(controller: c),
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.layers),
+                      ),
                       Expanded(child: Text(c.status, overflow: TextOverflow.ellipsis)),
                       Flexible(
                         child: Text(
@@ -190,122 +217,16 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  Widget? _studioSidePanel() {
-    final tabs = <(int, String, IconData, Widget)>[
-      if (c.showLayersPanel) (0, 'Layers', Icons.layers, LayersPanel(controller: c, onOpenStyles: _openStyles)),
-      if (c.showBrushesPanel) (1, 'Brushes', Icons.brush, BrushesPanel(controller: c)),
-      (2, 'Styles', Icons.auto_awesome, StylesPanel(controller: c, onOpenDialog: _openStyles)),
-      if (c.showAdjustmentsPanel) (3, 'Photo', Icons.tune, PhotoPanel(controller: c)),
-      if (c.showColorPanel) (4, 'Color', Icons.palette, _colorPanel()),
-      if (c.showAssetsPanel) (5, 'Assets', Icons.inventory_2, _assetsPanel()),
-    ];
-    if (tabs.isEmpty) return null;
-    if (!tabs.any((t) => t.$1 == studioTab)) {
-      studioTab = tabs.first.$1;
-    }
-    final current = tabs.firstWhere((t) => t.$1 == studioTab, orElse: () => tabs.first);
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      child: Column(
-        children: [
-          CompactDockTabBar(
-            tabs: [
-              for (final tab in tabs) CompactDockTab(id: tab.$1, icon: tab.$3, label: tab.$2),
-            ],
-            selectedId: studioTab,
-            onSelected: (id) => setState(() => studioTab = id),
-          ),
-          _toolOptionsStrip(),
-          Expanded(child: current.$4),
-        ],
-      ),
+  Future<void> _newTab(BuildContext context) async {
+    final result = await showNewDocumentDialog(context, c);
+    if (result == null) return;
+    c.openNewDocumentTab(
+      width: result.width,
+      height: result.height,
+      dpi: result.dpi,
+      background: result.background,
+      name: result.name,
     );
   }
 
-  Widget _toolOptionsStrip() {
-    final selecting = c.tool == KotaTool.selectRect || c.tool == KotaTool.selectLasso || c.selection != null;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
-      child: Column(
-        children: [
-          CompactSliderRow(
-            label: 'Size',
-            value: c.brush.size,
-            min: 1,
-            max: 128,
-            onChanged: (v) {
-              c.brush.size = v;
-              c.touch();
-            },
-          ),
-          if (selecting)
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                CompactToggleChip(label: 'All', tooltip: 'Select All', selected: false, onSelected: (_) => c.selectAll()),
-                CompactToggleChip(label: 'None', tooltip: 'Deselect', selected: c.selection == null, onSelected: (_) => c.deselect()),
-                CompactToggleChip(label: 'Inverse', tooltip: 'Inverse Selection', selected: false, onSelected: (_) => c.invertSelection()),
-                CompactToggleChip(label: 'Rect', tooltip: 'Rectangle select', selected: c.tool == KotaTool.selectRect, onSelected: (_) => c.setTool(KotaTool.selectRect)),
-                CompactToggleChip(label: 'Lasso', tooltip: 'Lasso select', selected: c.tool == KotaTool.selectLasso, onSelected: (_) => c.setTool(KotaTool.selectLasso)),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-
-  void _openStyles() {
-    showLayerStyleDialog(context, c);
-  }
-
-  Widget _colorPanel() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-      children: [
-        const Text('Foreground', style: TextStyle(fontSize: 11)),
-        Container(height: 18, color: Color(c.color)),
-        CompactSliderRow(
-          label: 'R',
-          value: ((c.color >> 16) & 0xFF).toDouble(),
-          min: 0,
-          max: 255,
-          onChanged: (v) {
-            c.color = (c.color & 0xFF00FFFF) | (v.round() << 16);
-            c.touch();
-          },
-        ),
-        CompactSliderRow(
-          label: 'G',
-          value: ((c.color >> 8) & 0xFF).toDouble(),
-          min: 0,
-          max: 255,
-          onChanged: (v) {
-            c.color = (c.color & 0xFFFF00FF) | (v.round() << 8);
-            c.touch();
-          },
-        ),
-        CompactSliderRow(
-          label: 'B',
-          value: (c.color & 0xFF).toDouble(),
-          min: 0,
-          max: 255,
-          onChanged: (v) {
-            c.color = (c.color & 0xFFFFFF00) | v.round();
-            c.touch();
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _assetsPanel() {
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
-      children: [
-        CompactIconAction(tooltip: 'Import image onto canvas', icon: Icons.image, label: 'Import', onPressed: c.importFile),
-        CompactIconAction(tooltip: 'Reference image', icon: Icons.photo, label: 'Reference', onPressed: c.importReference),
-      ],
-    );
-  }
 }

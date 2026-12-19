@@ -51,7 +51,11 @@ class KotaLayer {
     Uint8List? pixels,
     this.visible = true,
     this.locked = false,
+    this.lockTransparent = false,
+    this.lockPixels = false,
+    this.lockPosition = false,
     this.opacity = 1,
+    this.fill = 1,
     this.blendMode = KotaBlendMode.normal,
     this.clippingMask = false,
     this.mask,
@@ -72,7 +76,11 @@ class KotaLayer {
   Uint8List pixels;
   bool visible;
   bool locked;
+  bool lockTransparent;
+  bool lockPixels;
+  bool lockPosition;
   double opacity;
+  double fill;
   KotaBlendMode blendMode;
   bool clippingMask;
   Uint8List? mask;
@@ -90,7 +98,11 @@ class KotaLayer {
       pixels: Uint8List.fromList(pixels),
       visible: visible,
       locked: locked,
+      lockTransparent: lockTransparent,
+      lockPixels: lockPixels,
+      lockPosition: lockPosition,
       opacity: opacity,
+      fill: fill,
       blendMode: blendMode,
       clippingMask: clippingMask,
       mask: mask == null ? null : Uint8List.fromList(mask!),
@@ -121,7 +133,11 @@ class KotaLayer {
         'name': name,
         'visible': visible,
         'locked': locked,
+        'lockTransparent': lockTransparent,
+        'lockPixels': lockPixels,
+        'lockPosition': lockPosition,
         'opacity': opacity,
+        'fill': fill,
         'blendMode': blendMode.name,
         'clippingMask': clippingMask,
         'kind': kind.name,
@@ -146,7 +162,11 @@ class KotaLayer {
       pixels: pixels,
       visible: json['visible'] as bool? ?? true,
       locked: json['locked'] as bool? ?? false,
+      lockTransparent: json['lockTransparent'] as bool? ?? false,
+      lockPixels: json['lockPixels'] as bool? ?? false,
+      lockPosition: json['lockPosition'] as bool? ?? false,
       opacity: (json['opacity'] as num?)?.toDouble() ?? 1,
+      fill: (json['fill'] as num?)?.toDouble() ?? 1,
       blendMode: KotaBlendMode.values.firstWhere(
         (m) => m.name == json['blendMode'],
         orElse: () => KotaBlendMode.normal,

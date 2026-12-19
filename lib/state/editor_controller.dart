@@ -47,6 +47,7 @@ class EditorController extends ChangeNotifier {
     brush = BrushLibrary.presets.first.toSettings();
     selectedBrushId = BrushLibrary.presets.first.id;
     workspace = prefs.defaultMode;
+    sessions.add(DocumentSession(this.document));
   }
 
   final AppPrefs prefs;
@@ -63,8 +64,17 @@ class EditorController extends ChangeNotifier {
   RetouchKind retouchKind = RetouchKind.smooth;
   late BrushSettings brush;
   String selectedBrushId = '';
-  int color = 0xFF171719;
+  int color = 0xFF000000;
+  int backgroundColor = 0xFFFFFFFF;
+  final List<int> customSwatches = <int>[];
   int colorB = 0xFFFF603B;
+  bool autoSelectLayer = true;
+  bool showTransformControls = false;
+  double selectionFeather = 0;
+  String textAlign = 'left';
+  bool railTwoColumn = false;
+  final List<DocumentSession> sessions = <DocumentSession>[];
+  int activeSessionIndex = 0;
   double fillTolerance = 24;
   double liquifyRadius = 48;
   double liquifyStrength = 0.45;
@@ -142,7 +152,141 @@ class EditorController extends ChangeNotifier {
 
   void setTool(KotaTool next) {
     tool = next;
+    if (next == KotaTool.pencil) {
+      brush.hardness = 1;
+      brush.flow = 1;
+      brush.spacing = 0.08;
+    } else if (next == KotaTool.airbrush) {
+      brush.hardness = 0.12;
+      brush.flow = 0.35;
+      brush.spacing = 0.12;
+    }
     notifyListeners();
+  }
+
+  void swapColors() {
+    final previous = color;
+    color = backgroundColor;
+    backgroundColor = previous;
+    colorB = backgroundColor;
+    notifyListeners();
+  }
+
+  void resetDefaultColors() {
+    color = 0xFF000000;
+    backgroundColor = 0xFFFFFFFF;
+    colorB = backgroundColor;
+    notifyListeners();
+  }
+
+  void setForeground(int value) {
+    color = value;
+    notifyListeners();
+  }
+
+  void setBackground(int value) {
+    backgroundColor = value;
+    colorB = value;
+    notifyListeners();
+  }
+
+  void addCustomSwatch([int? value]) {
+    final next = value ?? color;
+    if (!customSwatches.contains(next)) {
+      customSwatches.add(next);
+      notifyListeners();
+    }
+  }
+
+  void setZoomPercent(double percent) {
+    viewScale = (percent / 100).clamp(0.1, 16);
+    notifyListeners();
+  }
+
+  String get documentTabLabel {
+    final zoom = (viewScale * 100).toStringAsFixed(viewScale * 100 == (viewScale * 100).roundToDouble() ? 0 : 2);
+    return '${document.name}.kdp @ $zoom% (${document.activeLayer.name}, RGB/8)';
+  }
+
+  void _stashSession() {
+    if (sessions.isEmpty) {
+      sessions.add(DocumentSession(document, viewScale: viewScale, viewPan: viewPan));
+      activeSessionIndex = 0;
+      return;
+    }
+    sessions[activeSessionIndex]
+      ..document = document
+      ..viewScale = viewScale
+      ..viewPan = viewPan;
+  }
+
+  void _activateSession(int index) {
+    activeSessionIndex = index.clamp(0, sessions.length - 1);
+    final session = sessions[activeSessionIndex];
+    document = session.document;
+    viewScale = session.viewScale;
+    viewPan = session.viewPan;
+    undo.clear();
+    selection = null;
+  }
+
+  void openNewDocumentTab({
+    int? width,
+    int? height,
+    int dpi = 72,
+    int background = 0xFFF7F5EF,
+    String? name,
+  }) {
+    _stashSession();
+    final fitted = limits.clampCanvas(
+      width ?? (limits.lite ? 1280 : 1920),
+      height ?? (limits.lite ? 800 : 1080),
+    );
+    final untitled = sessions.where((s) => s.document.name.startsWith('Untitled')).length + 1;
+    final doc = KotaDocument(
+      width: fitted.width,
+      height: fitted.height,
+      dpi: dpi,
+      backgroundColor: background,
+      name: name ?? 'Untitled-$untitled',
+    );
+    sessions.add(DocumentSession(doc));
+    _activateSession(sessions.length - 1);
+    status = 'New canvas ${fitted.width}×${fitted.height} @ ${dpi}dpi';
+    notifyListeners();
+    refreshDisplay();
+  }
+
+  void switchDocumentTab(int index) {
+    if (index < 0 || index >= sessions.length || index == activeSessionIndex) return;
+    _stashSession();
+    _activateSession(index);
+    status = 'Switched to ${document.name}';
+    notifyListeners();
+    refreshDisplay();
+  }
+
+  void closeDocumentTab(int index) {
+    if (index < 0 || index >= sessions.length) return;
+    _stashSession();
+    sessions.removeAt(index);
+    if (sessions.isEmpty) {
+      final fitted = limits.clampCanvas(limits.lite ? 1280 : 1920, limits.lite ? 800 : 1080);
+      final doc = KotaDocument(width: fitted.width, height: fitted.height, name: 'Untitled-1');
+      sessions.add(DocumentSession(doc));
+      _activateSession(0);
+    } else {
+      var next = activeSessionIndex;
+      if (index < activeSessionIndex) {
+        next = activeSessionIndex - 1;
+      } else if (index == activeSessionIndex) {
+        next = index.clamp(0, sessions.length - 1);
+      }
+      _activateSession(next);
+    }
+    status = 'Closed document';
+    notifyListeners();
+    refreshDisplay();
   }
 
   void selectBrush(BrushPreset preset) {
@@ -160,6 +304,10 @@ class EditorController extends ChangeNotifier {
       backgroundColor: backgroundColor,
       name: name,
     );
+    sessions
+      ..clear()
+      ..add(DocumentSession(document));
+    activeSessionIndex = 0;
     undo.clear();
     selection = null;
     viewScale = 1;
@@ -242,7 +390,10 @@ class EditorController extends ChangeNotifier {
       LayerStyleRenderer.enabledOrder(document.activeLayer.styles);
 
   void beginStroke(StrokePoint point) {
-    if (document.activeLayer.locked) return;
+    if (tool == KotaTool.hand || tool == KotaTool.zoom) return;
+    final layer = document.activeLayer;
+    if (layer.locked || layer.lockPixels) return;
+    if (tool == KotaTool.move && layer.lockPosition) return;
     _beforeStroke = undo.snapshot(document, document.activeLayer.id);
     _stroke
       ..clear()
@@ -273,6 +424,8 @@ class EditorController extends ChangeNotifier {
     final layer = document.activeLayer;
     switch (tool) {
       case KotaTool.brush:
+      case KotaTool.pencil:
+      case KotaTool.airbrush:
         BrushEngine.stamp(
           pixels: layer.pixels,
           width: document.width,
@@ -344,6 +497,13 @@ class EditorController extends ChangeNotifier {
           liquifyMode: liquifyMode,
         );
         break;
+      case KotaTool.blur:
+      case KotaTool.sharpen:
+      case KotaTool.dodge:
+      case KotaTool.burn:
+      case KotaTool.sponge:
+        _applyToneStroke(layer.pixels, point);
+        break;
       default:
         break;
     }
@@ -357,6 +517,8 @@ class EditorController extends ChangeNotifier {
     final layer = document.activeLayer;
     switch (tool) {
       case KotaTool.brush:
+      case KotaTool.pencil:
+      case KotaTool.airbrush:
       case KotaTool.eraser:
         BrushEngine.paintStroke(
           pixels: layer.pixels,
@@ -401,6 +563,27 @@ class EditorController extends ChangeNotifier {
           start.y.round(),
           end.x.round(),
           end.y.round(),
+        );
+        break;
+      case KotaTool.selectEllipse:
+        selection = SelectionMask.ellipse(
+          document.width,
+          document.height,
+          start.x.round(),
+          start.y.round(),
+          end.x.round(),
+          end.y.round(),
+        );
+        break;
+      case KotaTool.magicWand:
+        final raster = composite;
+        selection = SelectionMask.wand(
+          pixels: raster.pixels,
+          width: document.width,
+          height: document.height,
+          x: start.x.round(),
+          y: start.y.round(),
+          tolerance: fillTolerance.round(),
         );
         break;
       case KotaTool.selectLasso:
@@ -538,6 +721,13 @@ class EditorController extends ChangeNotifier {
     try {
       final opened = DocumentIo.open(bytes, filename: filename);
       document = opened.document;
+      _stashSession();
+      if (sessions.isEmpty) {
+        sessions.add(DocumentSession(document));
+        activeSessionIndex = 0;
+      } else {
+        sessions[activeSessionIndex] = DocumentSession(document);
+      }
       undo.clear();
       selection = null;
       status = 'Opened ${document.name} (${opened.format})';
@@ -1163,6 +1353,52 @@ class EditorController extends ChangeNotifier {
     await exportRaster(RasterExportFormat.png);
   }
 
+  void _applyToneStroke(Uint8List pixels, StrokePoint point) {
+    final radius = brush.size.clamp(2, 64).round();
+    final cx = point.x.round();
+    final cy = point.y.round();
+    for (var y = cy - radius; y <= cy + radius; y++) {
+      for (var x = cx - radius; x <= cx + radius; x++) {
+        if (x < 0 || y < 0 || x >= document.width || y >= document.height) continue;
+        final dx = x - cx;
+        final dy = y - cy;
+        if (dx * dx + dy * dy > radius * radius) continue;
+        final i = (y * document.width + x) * 4;
+        if (pixels[i + 3] == 0) continue;
+        switch (tool) {
+          case KotaTool.dodge:
+            pixels[i] = (pixels[i] + 10).clamp(0, 255);
+            pixels[i + 1] = (pixels[i + 1] + 10).clamp(0, 255);
+            pixels[i + 2] = (pixels[i + 2] + 10).clamp(0, 255);
+            break;
+          case KotaTool.burn:
+            pixels[i] = (pixels[i] - 10).clamp(0, 255);
+            pixels[i + 1] = (pixels[i + 1] - 10).clamp(0, 255);
+            pixels[i + 2] = (pixels[i + 2] - 10).clamp(0, 255);
+            break;
+          case KotaTool.sponge:
+            final gray = ((pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3).round();
+            pixels[i] = ((pixels[i] + gray) / 2).round();
+            pixels[i + 1] = ((pixels[i + 1] + gray) / 2).round();
+            pixels[i + 2] = ((pixels[i + 2] + gray) / 2).round();
+            break;
+          case KotaTool.blur:
+            pixels[i] = ((pixels[i] + 128) / 2).round();
+            pixels[i + 1] = ((pixels[i + 1] + 128) / 2).round();
+            pixels[i + 2] = ((pixels[i + 2] + 128) / 2).round();
+            break;
+          case KotaTool.sharpen:
+            pixels[i] = (pixels[i] + (pixels[i] - 128) ~/ 6).clamp(0, 255);
+            pixels[i + 1] = (pixels[i + 1] + (pixels[i + 1] - 128) ~/ 6).clamp(0, 255);
+            pixels[i + 2] = (pixels[i + 2] + (pixels[i + 2] - 128) ~/ 6).clamp(0, 255);
+            break;
+          default:
+            break;
+        }
+      }
+    }
+  }
+
   void resetTransform() {
     DocumentOps.resetTransform(document.activeLayer);
     refreshDisplay();
@@ -1381,4 +1617,12 @@ class EditorController extends ChangeNotifier {
       }
     }
   }
+}
+
+class DocumentSession {
+  DocumentSession(this.document, {this.viewScale = 1, this.viewPan = Offset.zero});
+
+  KotaDocument document;
+  double viewScale;
+  Offset viewPan;
 }

@@ -26,7 +26,7 @@ class Compositor {
       if (layer.clippingMask && clipBase != null) {
         pixels = _applyMask(pixels, clipBase);
       }
-      _blendLayer(out.pixels, pixels, layer.opacity, layer);
+      _blendLayer(out.pixels, pixels, layer.opacity * layer.fill, layer);
       if (!layer.clippingMask) {
         clipBase = _alphaOf(layer.pixels);
       }
@@ -83,7 +83,7 @@ class Compositor {
         styled[i],
         styled[i + 1],
         styled[i + 2],
-        (styled[i + 3] / 255.0) * upper.opacity,
+        (styled[i + 3] / 255.0) * upper.opacity * upper.fill,
         upper.blendMode,
       );
     }

@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/brush_preset.dart';
+import '../../models/tools.dart';
 import '../../state/editor_controller.dart';
 import 'ps_context_menu.dart';
 
@@ -22,6 +23,7 @@ class _KotaCanvasState extends State<KotaCanvas> {
   EditorController get c => widget.controller;
   double get _scale => c.viewScale;
   Offset get _pan => c.viewPan;
+  bool _panning = false;
 
   Offset _toDoc(Offset local, Size size) {
     final docW = c.document.width.toDouble();
@@ -46,6 +48,14 @@ class _KotaCanvasState extends State<KotaCanvas> {
             if (e.buttons == kSecondaryMouseButton) {
               return;
             }
+            if (c.tool == KotaTool.hand) {
+              _panning = true;
+              return;
+            }
+            if (c.tool == KotaTool.zoom) {
+              c.zoomIn();
+              return;
+            }
             final p = _toDoc(e.localPosition, size);
             final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
             c.beginStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
@@ -54,12 +64,24 @@ class _KotaCanvasState extends State<KotaCanvas> {
             if (e.buttons == kSecondaryMouseButton) {
               return;
             }
+            if (_panning || c.tool == KotaTool.hand) {
+              c.viewPan += e.delta;
+              c.touch();
+              return;
+            }
+            if (c.tool == KotaTool.zoom) {
+              return;
+            }
             final p = _toDoc(e.localPosition, size);
             final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
             c.extendStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
           onPointerUp: (e) {
             if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
+            if (_panning || c.tool == KotaTool.hand || c.tool == KotaTool.zoom) {
+              _panning = false;
               return;
             }
             c.endStroke();

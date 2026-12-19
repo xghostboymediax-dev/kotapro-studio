@@ -34,8 +34,8 @@ class PsMenuBar extends StatelessWidget {
 
     ButtonStyle tabStyle() => ButtonStyle(
           visualDensity: VisualDensity.compact,
-          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
-          minimumSize: const WidgetStatePropertyAll(Size(0, 28)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8, vertical: 2)),
+          minimumSize: const WidgetStatePropertyAll(Size(0, 24)),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           foregroundColor: WidgetStatePropertyAll(ink),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -56,11 +56,11 @@ class PsMenuBar extends StatelessWidget {
 
     Widget tab(String label, List<Widget> children) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 1, vertical: 2),
         child: SubmenuButton(
           style: tabStyle(),
           menuChildren: children,
-          child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+          child: Text(label, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
         ),
       );
     }
@@ -83,9 +83,22 @@ class PsMenuBar extends StatelessWidget {
     return Material(
       color: bar,
       child: SizedBox(
-        height: 40,
+        height: 30,
         child: Row(
           children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Container(
+                width: 18,
+                height: 18,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF171719),
+                  borderRadius: BorderRadius.circular(3),
+                ),
+                child: const Text('K', style: TextStyle(color: Color(0xFFFF603B), fontSize: 11, fontWeight: FontWeight.w800)),
+              ),
+            ),
             Expanded(
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
@@ -93,7 +106,7 @@ class PsMenuBar extends StatelessWidget {
                   style: MenuStyle(
                     backgroundColor: WidgetStatePropertyAll(bar),
                     elevation: const WidgetStatePropertyAll(0),
-                    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 6)),
+                    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 2)),
                     shadowColor: const WidgetStatePropertyAll(Colors.transparent),
                   ),
                   children: [
@@ -124,6 +137,17 @@ class PsMenuBar extends StatelessWidget {
                       item('Fill Layer…', () => showFillDialog(context, controller)),
                       item('Stroke Selection/Layer…', () => showStrokeDialog(context, controller)),
                       item('Free Transform', () => showTransformDialog(context, controller, title: 'Free Transform', scale: true, rotate: true, skew: true), shortcut: 'Ctrl+T'),
+                      nest('Transform', [
+                        item('Scale…', () => showTransformDialog(context, controller, title: 'Scale', scale: true)),
+                        item('Rotate…', () => showTransformDialog(context, controller, title: 'Rotate', rotate: true)),
+                        item('Skew…', () => showTransformDialog(context, controller, title: 'Skew', skew: true)),
+                        item('Flip Horizontal', () => controller.transformActiveLayer(flipH: true)),
+                        item('Flip Vertical', () => controller.transformActiveLayer(flipV: true)),
+                        item('Rotate 90° CW', () => controller.transformActiveLayer(rotationDeg: 90)),
+                        item('Rotate 90° CCW', () => controller.transformActiveLayer(rotationDeg: -90)),
+                        item('Rotate 180°', () => controller.transformActiveLayer(rotationDeg: 180)),
+                        item('Reset Transform', controller.resetTransform),
+                      ]),
                       item('Preferences…', () => _prefs(context)),
                     ]),
                     tab('Image', [
@@ -176,17 +200,10 @@ class PsMenuBar extends StatelessWidget {
                       item('Merge Visible', controller.mergeVisible),
                       item('Flatten Image', controller.flatten),
                     ]),
-                    tab('Transform', [
-                      item('Free Transform', () => showTransformDialog(context, controller, title: 'Free Transform', scale: true, rotate: true, skew: true), shortcut: 'Ctrl+T'),
-                      item('Scale…', () => showTransformDialog(context, controller, title: 'Scale', scale: true)),
-                      item('Rotate…', () => showTransformDialog(context, controller, title: 'Rotate', rotate: true)),
-                      item('Skew…', () => showTransformDialog(context, controller, title: 'Skew', skew: true)),
-                      item('Flip Horizontal', () => controller.transformActiveLayer(flipH: true)),
-                      item('Flip Vertical', () => controller.transformActiveLayer(flipV: true)),
-                      item('Rotate 90° CW', () => controller.transformActiveLayer(rotationDeg: 90)),
-                      item('Rotate 90° CCW', () => controller.transformActiveLayer(rotationDeg: -90)),
-                      item('Rotate 180°', () => controller.transformActiveLayer(rotationDeg: 180)),
-                      item('Reset Transform', controller.resetTransform),
+                    tab('Type', [
+                      item('Horizontal Type', () => controller.setTool(KotaTool.text)),
+                      item('Add Text Layer…', () => controller.addTextLayer()),
+                      item('Rasterize Type', controller.rasterizeLayer),
                     ]),
                     tab('Select', [
                       item('Select All', controller.selectAll, shortcut: 'Ctrl+A'),
@@ -219,6 +236,16 @@ class PsMenuBar extends StatelessWidget {
                         controller.setWorkspace(WorkspaceMode.photo);
                       }),
                       item('Filter Bank…', () => showFiltersDialog(context, controller)),
+                    ]),
+                    tab('3D', [
+                      item('Show 3D Reference', () {
+                        controller.show3d = !controller.show3d;
+                        controller.touch();
+                      }),
+                      item('Toggle Perspective Rulers', () {
+                        controller.showPerspective = !controller.showPerspective;
+                        controller.touch();
+                      }),
                     ]),
                     tab('View', [
                       item('Zoom In', controller.zoomIn, shortcut: 'Ctrl++'),
@@ -271,7 +298,9 @@ class PsMenuBar extends StatelessWidget {
                       }),
                       item('Reset Workspace', controller.resetWorkspace),
                     ]),
-                    tab('Preferences', [
+                    tab('Help', [
+                      item('KotaPro Studio Help', () => _help(context)),
+                      item('Keyboard Shortcuts', () => _help(context)),
                       item('Preferences…', () => _prefs(context)),
                       item('Theme: Dark Mode', () {
                         controller.prefs.theme = KotaThemeKind.dark;
@@ -300,12 +329,27 @@ class PsMenuBar extends StatelessWidget {
   Future<void> _newFile(BuildContext context) async {
     final result = await showNewDocumentDialog(context, controller);
     if (result == null) return;
-    controller.newDocument(
-      result.width,
-      result.height,
+    controller.openNewDocumentTab(
+      width: result.width,
+      height: result.height,
       dpi: result.dpi,
-      backgroundColor: result.background,
+      background: result.background,
       name: result.name,
+    );
+  }
+
+  void _help(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('KotaPro Studio'),
+        content: const Text(
+          'Studio Mode follows a Photoshop-style workspace: menus, tool options, document tabs, a slim tool rail, and a stacked right dock. Double-click a layer thumbnail for Layer Style, double-click the layer name to rename, double-click Hand to fit, and double-click Zoom for 100%.',
+        ),
+        actions: [
+          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+        ],
+      ),
     );
   }
 

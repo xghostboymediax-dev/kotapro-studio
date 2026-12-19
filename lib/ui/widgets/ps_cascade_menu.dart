@@ -74,7 +74,7 @@ class _CascadeMenuHostState extends State<_CascadeMenuHost> {
     const width = 268.0;
     final maxHeight = (size.height - 16).clamp(180.0, 560.0);
     final left = widget.globalPosition.dx.clamp(8.0, (size.width - width - 8).clamp(8.0, size.width));
-    final top = widget.globalPosition.dy.clamp(8.0, (size.height - 120).clamp(8.0, size.height));
+    final top = widget.globalPosition.dy.clamp(8.0, (size.height - maxHeight - 8).clamp(8.0, size.height));
     final openRight = left + width + 240 < size.width;
     return Material(
       type: MaterialType.transparency,

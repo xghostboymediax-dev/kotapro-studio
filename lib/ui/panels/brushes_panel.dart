@@ -5,9 +5,10 @@ import '../../state/editor_controller.dart';
 import '../widgets/compact_controls.dart';
 
 class BrushesPanel extends StatefulWidget {
-  const BrushesPanel({super.key, required this.controller});
+  const BrushesPanel({super.key, required this.controller, this.compact = false});
 
   final EditorController controller;
+  final bool compact;
 
   @override
   State<BrushesPanel> createState() => _BrushesPanelState();
@@ -112,20 +113,21 @@ class _BrushesPanelState extends State<BrushesPanel> {
             },
           ),
         ),
-        CompactSection(
-          title: 'Brush settings',
-          child: Column(
-            children: [
-              CompactSliderRow(label: 'Size', value: c.brush.size, min: 1, max: 128, onChanged: (v) { c.brush.size = v; c.touch(); }),
-              CompactSliderRow(label: 'Opacity', value: c.brush.opacity, min: 0.05, max: 1, onChanged: (v) { c.brush.opacity = v; c.touch(); }),
-              CompactSliderRow(label: 'Flow', value: c.brush.flow, min: 0.05, max: 1, onChanged: (v) { c.brush.flow = v; c.touch(); }),
-              CompactSliderRow(label: 'Hardness', value: c.brush.hardness, min: 0, max: 1, onChanged: (v) { c.brush.hardness = v; c.touch(); }),
-              CompactSliderRow(label: 'Spacing', value: c.brush.spacing, min: 0.04, max: 1.5, onChanged: (v) { c.brush.spacing = v; c.touch(); }),
-              CompactSliderRow(label: 'Scatter', value: c.brush.scatter, min: 0, max: 1, onChanged: (v) { c.brush.scatter = v; c.touch(); }),
-              CompactSliderRow(label: 'Stabilize', value: c.brush.stabilizer, min: 0, max: 0.9, onChanged: (v) { c.brush.stabilizer = v; c.touch(); }),
-            ],
+        if (!widget.compact)
+          CompactSection(
+            title: 'Brush settings',
+            child: Column(
+              children: [
+                CompactSliderRow(label: 'Size', value: c.brush.size, min: 1, max: 128, onChanged: (v) { c.brush.size = v; c.touch(); }),
+                CompactSliderRow(label: 'Opacity', value: c.brush.opacity, min: 0.05, max: 1, onChanged: (v) { c.brush.opacity = v; c.touch(); }),
+                CompactSliderRow(label: 'Flow', value: c.brush.flow, min: 0.05, max: 1, onChanged: (v) { c.brush.flow = v; c.touch(); }),
+                CompactSliderRow(label: 'Hardness', value: c.brush.hardness, min: 0, max: 1, onChanged: (v) { c.brush.hardness = v; c.touch(); }),
+                CompactSliderRow(label: 'Spacing', value: c.brush.spacing, min: 0.04, max: 1.5, onChanged: (v) { c.brush.spacing = v; c.touch(); }),
+                CompactSliderRow(label: 'Scatter', value: c.brush.scatter, min: 0, max: 1, onChanged: (v) { c.brush.scatter = v; c.touch(); }),
+                CompactSliderRow(label: 'Stabilize', value: c.brush.stabilizer, min: 0, max: 0.9, onChanged: (v) { c.brush.stabilizer = v; c.touch(); }),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
