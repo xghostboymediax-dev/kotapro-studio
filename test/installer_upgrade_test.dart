@@ -14,6 +14,14 @@ void main() {
     expect(iss, contains('CurStepChanged'));
     expect(iss.toLowerCase(), isNot(contains('{userdocs}')));
     expect(iss.toLowerCase(), isNot(contains('documents\\')));
+    final code = iss.split('[Code]').last;
+    for (final line in code.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        expect(trimmed.substring(1, trimmed.length - 1), isNot(contains('{')),
+            reason: 'Pascal { } comments cannot contain nested braces such as {app}');
+      }
+    }
   });
 
   test('macOS pkg preinstall removes the previous app bundle in place', () {

@@ -106,7 +106,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
   begin
-    { Close any leftover process, then wipe old program files in {app} only. }
+    // Wipe old program files in the install folder only. User documents are never touched.
     WipeLegacyInstallDir(ExpandConstant('{localappdata}\Programs\KotaPro Studio'));
     WipeLegacyInstallDir(ExpandConstant('{localappdata}\KotaPro Studio'));
     if DirExists(ExpandConstant('{app}')) then
