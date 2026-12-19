@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/blend_mode.dart';
 import '../../state/editor_controller.dart';
+import '../widgets/compact_controls.dart';
 
 class LayersPanel extends StatelessWidget {
   const LayersPanel({super.key, required this.controller, this.onOpenStyles});
@@ -16,25 +17,22 @@ class LayersPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.all(8),
+          padding: const EdgeInsets.fromLTRB(4, 2, 4, 2),
           child: Wrap(
-            spacing: 4,
+            spacing: 0,
             children: [
-              IconButton(tooltip: 'Add layer', onPressed: controller.addLayer, icon: const Icon(Icons.add)),
-              IconButton(tooltip: 'Duplicate', onPressed: controller.duplicateLayer, icon: const Icon(Icons.copy)),
-              IconButton(tooltip: 'Merge down', onPressed: controller.mergeDown, icon: const Icon(Icons.merge)),
-              IconButton(tooltip: 'Flatten', onPressed: controller.flatten, icon: const Icon(Icons.layers)),
-              IconButton(tooltip: 'Delete', onPressed: controller.deleteLayer, icon: const Icon(Icons.delete_outline)),
-              IconButton(
-                tooltip: 'Layer Style',
-                onPressed: onOpenStyles,
-                icon: const Icon(Icons.auto_awesome),
-              ),
+              CompactIconAction(tooltip: 'Add layer', icon: Icons.add, onPressed: controller.addLayer),
+              CompactIconAction(tooltip: 'Duplicate', icon: Icons.copy, onPressed: controller.duplicateLayer),
+              CompactIconAction(tooltip: 'Merge down', icon: Icons.merge, onPressed: controller.mergeDown),
+              CompactIconAction(tooltip: 'Flatten', icon: Icons.layers, onPressed: controller.flatten),
+              CompactIconAction(tooltip: 'Delete', icon: Icons.delete_outline, onPressed: controller.deleteLayer),
+              CompactIconAction(tooltip: 'Layer Style', icon: Icons.auto_awesome, label: 'fx', onPressed: onOpenStyles),
             ],
           ),
         ),
         Expanded(
           child: ReorderableListView.builder(
+            buildDefaultDragHandles: false,
             itemCount: layers.length,
             onReorderItem: (from, to) {
               final visualFrom = layers.length - 1 - from;
@@ -52,104 +50,125 @@ class LayersPanel extends StatelessWidget {
                   controller.touch();
                   onOpenStyles?.call();
                 },
-                child: ListTile(
-                  selected: selected,
-                  dense: true,
-                  leading: IconButton(
-                    icon: Icon(layer.visible ? Icons.visibility : Icons.visibility_off, size: 18),
-                    onPressed: () {
-                      layer.visible = !layer.visible;
-                      controller.refreshDisplay();
-                    },
+                child: Material(
+                  color: selected
+                      ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.16)
+                      : Colors.transparent,
+                  child: SizedBox(
+                    height: 32,
+                    child: Row(
+                      children: [
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 4),
+                            child: Icon(Icons.drag_indicator, size: 14),
+                          ),
+                        ),
+                        CompactIconAction(
+                          tooltip: layer.visible ? 'Hide layer' : 'Show layer',
+                          icon: layer.visible ? Icons.visibility : Icons.visibility_off,
+                          onPressed: () {
+                            layer.visible = !layer.visible;
+                            controller.refreshDisplay();
+                          },
+                        ),
+                        Expanded(
+                          child: InkWell(
+                            onTap: () {
+                              controller.document.activeLayerIndex = layerIndex;
+                              controller.touch();
+                            },
+                            child: Text(layer.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                          ),
+                        ),
+                        CompactIconAction(
+                          tooltip: 'Layer Style',
+                          icon: Icons.auto_awesome,
+                          onPressed: () {
+                            controller.document.activeLayerIndex = layerIndex;
+                            controller.touch();
+                            onOpenStyles?.call();
+                          },
+                        ),
+                        CompactIconAction(
+                          tooltip: layer.locked ? 'Unlock' : 'Lock',
+                          icon: layer.locked ? Icons.lock : Icons.lock_open,
+                          onPressed: () {
+                            layer.locked = !layer.locked;
+                            controller.touch();
+                          },
+                        ),
+                      ],
+                    ),
                   ),
-                  title: Text(layer.name, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(layer.blendMode.label, overflow: TextOverflow.ellipsis),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'fx',
-                        icon: const Text('fx', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
-                        onPressed: () {
-                          controller.document.activeLayerIndex = layerIndex;
-                          controller.touch();
-                          onOpenStyles?.call();
-                        },
-                      ),
-                      IconButton(
-                        icon: Icon(layer.locked ? Icons.lock : Icons.lock_open, size: 18),
-                        onPressed: () {
-                          layer.locked = !layer.locked;
-                          controller.touch();
-                        },
-                      ),
-                    ],
-                  ),
-                  onTap: () {
-                    controller.document.activeLayerIndex = layerIndex;
-                    controller.touch();
-                  },
                 ),
               );
             },
           ),
         ),
-        if (layers.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: DropdownButton<KotaBlendMode>(
-              isExpanded: true,
-              value: controller.document.activeLayer.blendMode,
-              items: KotaBlendMode.values
-                  .map((m) => DropdownMenuItem(value: m, child: Text(m.label, overflow: TextOverflow.ellipsis)))
-                  .toList(),
-              onChanged: (mode) {
-                if (mode == null) return;
-                controller.document.activeLayer.blendMode = mode;
-                controller.refreshDisplay();
-              },
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
+        if (layers.isNotEmpty)
+          CompactSection(
+            title: 'Layer options',
+            child: Column(
               children: [
-                const Text('Opacity'),
-                Expanded(
-                  child: Slider(
-                    value: controller.document.activeLayer.opacity,
-                    onChanged: (v) {
-                      controller.document.activeLayer.opacity = v;
-                      controller.refreshDisplay();
-                    },
-                  ),
+                DropdownButton<KotaBlendMode>(
+                  isExpanded: true,
+                  isDense: true,
+                  value: controller.document.activeLayer.blendMode,
+                  items: KotaBlendMode.values
+                      .map((m) => DropdownMenuItem(value: m, child: Text(m.label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))))
+                      .toList(),
+                  onChanged: (mode) {
+                    if (mode == null) return;
+                    controller.document.activeLayer.blendMode = mode;
+                    controller.refreshDisplay();
+                  },
+                ),
+                CompactSliderRow(
+                  label: 'Opacity',
+                  value: controller.document.activeLayer.opacity,
+                  min: 0,
+                  max: 1,
+                  onChanged: (v) {
+                    controller.document.activeLayer.opacity = v;
+                    controller.refreshDisplay();
+                  },
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: CompactToggleChip(
+                        label: 'Clip',
+                        tooltip: 'Clipping mask',
+                        selected: controller.document.activeLayer.clippingMask,
+                        onSelected: (v) {
+                          controller.document.activeLayer.clippingMask = v;
+                          controller.refreshDisplay();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: CompactToggleChip(
+                        label: 'Mask',
+                        tooltip: 'Layer mask',
+                        selected: controller.document.activeLayer.mask != null,
+                        onSelected: (v) {
+                          if (v) {
+                            controller.document.activeLayer.enableMask();
+                          } else {
+                            controller.document.activeLayer.mask = null;
+                          }
+                          controller.refreshDisplay();
+                        },
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
-          SwitchListTile(
-            dense: true,
-            title: const Text('Clipping mask'),
-            value: controller.document.activeLayer.clippingMask,
-            onChanged: (v) {
-              controller.document.activeLayer.clippingMask = v;
-              controller.refreshDisplay();
-            },
-          ),
-          SwitchListTile(
-            dense: true,
-            title: const Text('Layer mask'),
-            value: controller.document.activeLayer.mask != null,
-            onChanged: (v) {
-              if (v) {
-                controller.document.activeLayer.enableMask();
-              } else {
-                controller.document.activeLayer.mask = null;
-              }
-              controller.refreshDisplay();
-            },
-          ),
-        ],
       ],
     );
   }

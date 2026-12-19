@@ -13,6 +13,7 @@ import 'panels/layers_panel.dart';
 import 'panels/photo_panel.dart';
 import 'panels/reference_3d.dart';
 import 'panels/styles_panel.dart';
+import 'widgets/compact_controls.dart';
 import 'widgets/file_drop_region.dart';
 import 'widgets/kota_canvas.dart';
 import 'widgets/ps_menu_bar.dart';
@@ -79,7 +80,7 @@ class _EditorScreenState extends State<EditorScreen> {
             children: [
               rail,
               Expanded(child: canvas),
-              SizedBox(width: 320, child: PhotoPanel(controller: c)),
+              SizedBox(width: 268, child: PhotoPanel(controller: c)),
             ],
           )
         : simple
@@ -101,7 +102,7 @@ class _EditorScreenState extends State<EditorScreen> {
                       ],
                     ),
                   ),
-                  if (sidePanel != null) SizedBox(width: 300, child: sidePanel),
+                  if (sidePanel != null) SizedBox(width: 268, child: sidePanel),
                   if (c.prefs.toolbarSide == ToolbarSide.right) rail,
                 ],
               );
@@ -181,38 +182,67 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Widget? _studioSidePanel() {
-    final tabs = <(int, String, Widget)>[
-      if (c.showLayersPanel) (0, 'Layers', LayersPanel(controller: c, onOpenStyles: _openStyles)),
-      if (c.showBrushesPanel) (1, 'Brushes', BrushesPanel(controller: c)),
-      (2, 'Styles', StylesPanel(controller: c, onOpenDialog: _openStyles)),
-      if (c.showAdjustmentsPanel) (3, 'Photo', PhotoPanel(controller: c)),
-      if (c.showColorPanel) (4, 'Color', _colorPanel()),
-      if (c.showAssetsPanel) (5, 'Assets', _assetsPanel()),
+    final tabs = <(int, String, IconData, Widget)>[
+      if (c.showLayersPanel) (0, 'Layers', Icons.layers, LayersPanel(controller: c, onOpenStyles: _openStyles)),
+      if (c.showBrushesPanel) (1, 'Brushes', Icons.brush, BrushesPanel(controller: c)),
+      (2, 'Styles', Icons.auto_awesome, StylesPanel(controller: c, onOpenDialog: _openStyles)),
+      if (c.showAdjustmentsPanel) (3, 'Photo', Icons.tune, PhotoPanel(controller: c)),
+      if (c.showColorPanel) (4, 'Color', Icons.palette, _colorPanel()),
+      if (c.showAssetsPanel) (5, 'Assets', Icons.inventory_2, _assetsPanel()),
     ];
     if (tabs.isEmpty) return null;
     if (!tabs.any((t) => t.$1 == studioTab)) {
       studioTab = tabs.first.$1;
     }
     final current = tabs.firstWhere((t) => t.$1 == studioTab, orElse: () => tabs.first);
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              for (final tab in tabs)
-                ChoiceChip(
-                  label: Text(tab.$2),
-                  selected: studioTab == tab.$1,
-                  onSelected: (_) => setState(() => studioTab = tab.$1),
-                ),
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: Column(
+        children: [
+          CompactDockTabBar(
+            tabs: [
+              for (final tab in tabs) CompactDockTab(id: tab.$1, icon: tab.$3, label: tab.$2),
             ],
+            selectedId: studioTab,
+            onSelected: (id) => setState(() => studioTab = id),
           ),
-        ),
-        Expanded(child: current.$3),
-      ],
+          _toolOptionsStrip(),
+          Expanded(child: current.$4),
+        ],
+      ),
+    );
+  }
+
+  Widget _toolOptionsStrip() {
+    final selecting = c.tool == KotaTool.selectRect || c.tool == KotaTool.selectLasso || c.selection != null;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
+      child: Column(
+        children: [
+          CompactSliderRow(
+            label: 'Size',
+            value: c.brush.size,
+            min: 1,
+            max: 128,
+            onChanged: (v) {
+              c.brush.size = v;
+              c.touch();
+            },
+          ),
+          if (selecting)
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                CompactToggleChip(label: 'All', tooltip: 'Select All', selected: false, onSelected: (_) => c.selectAll()),
+                CompactToggleChip(label: 'None', tooltip: 'Deselect', selected: c.selection == null, onSelected: (_) => c.deselect()),
+                CompactToggleChip(label: 'Inverse', tooltip: 'Inverse Selection', selected: false, onSelected: (_) => c.invertSelection()),
+                CompactToggleChip(label: 'Rect', tooltip: 'Rectangle select', selected: c.tool == KotaTool.selectRect, onSelected: (_) => c.setTool(KotaTool.selectRect)),
+                CompactToggleChip(label: 'Lasso', tooltip: 'Lasso select', selected: c.tool == KotaTool.selectLasso, onSelected: (_) => c.setTool(KotaTool.selectLasso)),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
@@ -222,28 +252,34 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Widget _colorPanel() {
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
       children: [
-        const Text('Foreground'),
-        Container(height: 28, color: Color(c.color)),
-        Slider(
+        const Text('Foreground', style: TextStyle(fontSize: 11)),
+        Container(height: 18, color: Color(c.color)),
+        CompactSliderRow(
+          label: 'R',
           value: ((c.color >> 16) & 0xFF).toDouble(),
+          min: 0,
           max: 255,
           onChanged: (v) {
             c.color = (c.color & 0xFF00FFFF) | (v.round() << 16);
             c.touch();
           },
         ),
-        Slider(
+        CompactSliderRow(
+          label: 'G',
           value: ((c.color >> 8) & 0xFF).toDouble(),
+          min: 0,
           max: 255,
           onChanged: (v) {
             c.color = (c.color & 0xFFFF00FF) | (v.round() << 8);
             c.touch();
           },
         ),
-        Slider(
+        CompactSliderRow(
+          label: 'B',
           value: (c.color & 0xFF).toDouble(),
+          min: 0,
           max: 255,
           onChanged: (v) {
             c.color = (c.color & 0xFFFFFF00) | v.round();
@@ -256,19 +292,10 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Widget _assetsPanel() {
     return ListView(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
       children: [
-        const Text('Assets'),
-        ListTile(
-          leading: const Icon(Icons.image),
-          title: const Text('Import image onto canvas'),
-          onTap: c.importFile,
-        ),
-        ListTile(
-          leading: const Icon(Icons.photo),
-          title: const Text('Reference image'),
-          onTap: c.importReference,
-        ),
+        CompactIconAction(tooltip: 'Import image onto canvas', icon: Icons.image, label: 'Import', onPressed: c.importFile),
+        CompactIconAction(tooltip: 'Reference image', icon: Icons.photo, label: 'Reference', onPressed: c.importReference),
       ],
     );
   }

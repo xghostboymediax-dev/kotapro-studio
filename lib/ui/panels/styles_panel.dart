@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models/layer_style.dart';
 import '../../state/editor_controller.dart';
+import '../widgets/compact_controls.dart';
 
 class StylesPanel extends StatelessWidget {
   const StylesPanel({super.key, required this.controller, this.onOpenDialog});
@@ -16,11 +17,18 @@ class StylesPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(8, 4, 4, 2),
           child: Row(
             children: [
-              const Expanded(child: Text('Layer Styles — drag to reorder. Renderer follows this stack.')),
-              TextButton(onPressed: onOpenDialog, child: const Text('fx')),
+              const Expanded(
+                child: Text('Drag to reorder', style: TextStyle(fontSize: 11)),
+              ),
+              CompactIconAction(
+                tooltip: 'Open Layer Style dialog',
+                icon: Icons.auto_awesome,
+                label: 'fx',
+                onPressed: onOpenDialog,
+              ),
             ],
           ),
         ),
@@ -32,50 +40,38 @@ class StylesPanel extends StatelessWidget {
             },
             itemBuilder: (context, index) {
               final style = styles[index];
-              return ExpansionTile(
+              return SizedBox(
                 key: ValueKey(style.id),
-                leading: const Icon(Icons.drag_handle),
-                title: Text(style.kind.label),
-                trailing: Switch(
-                  value: style.enabled,
-                  onChanged: (v) {
-                    style.enabled = v;
-                    controller.refreshDisplay();
-                  },
+                height: 30,
+                child: Row(
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 4),
+                      child: Icon(Icons.drag_handle, size: 14),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: onOpenDialog,
+                        child: Text(style.kind.label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12)),
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: 0.75,
+                      child: Switch(
+                        value: style.enabled,
+                        onChanged: (v) {
+                          style.enabled = v;
+                          controller.refreshDisplay();
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                children: [
-                  _slider('Opacity', style.opacity, 0, 1, (v) => style.opacity = v),
-                  _slider('Size', style.size, 1, 32, (v) => style.size = v),
-                  _slider('Distance', style.distance, 0, 40, (v) => style.distance = v),
-                  _slider('Angle', style.angle, 0, 360, (v) => style.angle = v),
-                ],
               );
             },
           ),
         ),
       ],
-    );
-  }
-
-  Widget _slider(String label, double value, double min, double max, ValueChanged<double> set) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: [
-          SizedBox(width: 72, child: Text(label)),
-          Expanded(
-            child: Slider(
-              value: value.clamp(min, max),
-              min: min,
-              max: max,
-              onChanged: (v) {
-                set(v);
-                controller.refreshDisplay();
-              },
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

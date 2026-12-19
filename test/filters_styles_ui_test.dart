@@ -148,6 +148,26 @@ void main() {
     expect(find.text('Drop Shadow…'), findsOneWidget);
   });
 
+  testWidgets('studio dock and tools stay compact at desktop height', (tester) async {
+    final prefs = AppPrefs.memory()..defaultMode = WorkspaceMode.studio;
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(KotaApp(prefs: prefs, files: MemoryFileGateway()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New canvas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Studio'));
+    await tester.pumpAndSettle();
+    expect(find.text('Layers'), findsWidgets);
+    expect(find.text('Brushes'), findsWidgets);
+    expect(find.text('Styles'), findsWidgets);
+    expect(find.text('Brush'), findsWidgets);
+    expect(find.text('Lasso'), findsWidgets);
+    expect(find.text('Retouch'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('double-clicking a layer opens the Layer Style dialog', (tester) async {
     final prefs = AppPrefs.memory()..defaultMode = WorkspaceMode.studio;
     tester.view.physicalSize = const Size(1600, 900);

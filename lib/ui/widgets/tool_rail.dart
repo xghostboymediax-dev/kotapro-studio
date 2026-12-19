@@ -10,30 +10,36 @@ class ToolRail extends StatelessWidget {
   final EditorController controller;
   final bool simple;
 
-  static const _tools = <(KotaTool, IconData, String)>[
-    (KotaTool.brush, Icons.brush, 'Brush'),
-    (KotaTool.eraser, Icons.auto_fix_off, 'Eraser'),
-    (KotaTool.smudge, Icons.blur_on, 'Smudge'),
-    (KotaTool.fill, Icons.format_color_fill, 'Fill'),
-    (KotaTool.eyedropper, Icons.colorize, 'Eyedropper'),
-    (KotaTool.selectRect, Icons.crop_square, 'Rect select'),
-    (KotaTool.selectLasso, Icons.gesture, 'Lasso'),
-    (KotaTool.move, Icons.open_with, 'Move'),
-    (KotaTool.smartShape, Icons.category, 'SmartShape'),
-    (KotaTool.vector, Icons.polyline, 'Vector'),
-    (KotaTool.text, Icons.title, 'Text'),
-    (KotaTool.gradient, Icons.gradient, 'Gradient'),
-    (KotaTool.liquify, Icons.waves, 'Liquify'),
-    (KotaTool.retouch, Icons.face_retouching_natural, 'Retouch'),
+  static const _tools = <(KotaTool, IconData, String, String)>[
+    (KotaTool.brush, Icons.brush, 'Brush', 'Brush'),
+    (KotaTool.eraser, Icons.auto_fix_off, 'Eraser', 'Erase'),
+    (KotaTool.smudge, Icons.blur_on, 'Smudge', 'Smudge'),
+    (KotaTool.fill, Icons.format_color_fill, 'Fill', 'Fill'),
+    (KotaTool.eyedropper, Icons.colorize, 'Eyedropper', 'Pick'),
+    (KotaTool.selectRect, Icons.crop_square, 'Rect select', 'Rect'),
+    (KotaTool.selectLasso, Icons.gesture, 'Lasso', 'Lasso'),
+    (KotaTool.move, Icons.open_with, 'Move', 'Move'),
+    (KotaTool.smartShape, Icons.category, 'SmartShape', 'Shape'),
+    (KotaTool.vector, Icons.polyline, 'Vector', 'Vector'),
+    (KotaTool.text, Icons.title, 'Text', 'Text'),
+    (KotaTool.gradient, Icons.gradient, 'Gradient', 'Grad'),
+    (KotaTool.liquify, Icons.waves, 'Liquify', 'Liquify'),
+    (KotaTool.retouch, Icons.face_retouching_natural, 'Retouch', 'Retouch'),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final size = simple ? 52.0 : 40.0;
+    if (simple) {
+      return _simpleRail(context);
+    }
+    return _studioGrid(context);
+  }
+
+  Widget _simpleRail(BuildContext context) {
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: SizedBox(
-        width: simple ? 72 : 56,
+        width: 72,
         child: ListView(
           children: [
             for (final item in _tools)
@@ -41,9 +47,9 @@ class ToolRail extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 2),
                 child: IconButton(
                   tooltip: item.$3,
-                  iconSize: simple ? 28 : 22,
+                  iconSize: 28,
                   style: IconButton.styleFrom(
-                    minimumSize: Size(size, size),
+                    minimumSize: const Size(52, 52),
                     backgroundColor: controller.tool == item.$1
                         ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.25)
                         : null,
@@ -61,24 +67,110 @@ class ToolRail extends StatelessWidget {
               },
               icon: Icon(controller.showGrid ? Icons.grid_on : Icons.grid_off),
             ),
-            IconButton(
-              tooltip: 'Perspective ruler',
-              onPressed: () {
-                controller.showPerspective = !controller.showPerspective;
-                controller.touch();
-              },
-              icon: const Icon(Icons.change_history),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _studioGrid(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final idle = dark ? const Color(0xFF2C2C30) : const Color(0xFFE8E4DA);
+    final active = Theme.of(context).colorScheme.primary.withValues(alpha: 0.24);
+    final border = dark ? const Color(0xFF45454C) : const Color(0xFFC8C2B4);
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SizedBox(
+        width: 92,
+        child: Column(
+          children: [
+            Expanded(
+              child: GridView.builder(
+                padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+                itemCount: _tools.length,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisExtent: 42,
+                  crossAxisSpacing: 3,
+                  mainAxisSpacing: 3,
+                ),
+                itemBuilder: (context, index) {
+                  final item = _tools[index];
+                  final selected = controller.tool == item.$1;
+                  return Tooltip(
+                    message: item.$3,
+                    child: Material(
+                      color: selected ? active : idle,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(4),
+                        side: BorderSide(
+                          color: selected ? Theme.of(context).colorScheme.primary : border,
+                        ),
+                      ),
+                      child: InkWell(
+                        onTap: () => controller.setTool(item.$1),
+                        borderRadius: BorderRadius.circular(4),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(item.$2, size: 16),
+                            const SizedBox(height: 1),
+                            Text(
+                              item.$4,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
-            PopupMenuButton<SymmetryMode>(
-              tooltip: 'Symmetry',
-              onSelected: (m) {
-                controller.symmetry = m;
-                controller.touch();
-              },
-              itemBuilder: (context) => SymmetryMode.values
-                  .map((m) => PopupMenuItem(value: m, child: Text(m.name)))
-                  .toList(),
-              icon: const Icon(Icons.flip),
+            const Divider(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 2,
+                children: [
+                  IconButton(
+                    tooltip: 'Grid',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    onPressed: () {
+                      controller.showGrid = !controller.showGrid;
+                      controller.touch();
+                    },
+                    icon: Icon(controller.showGrid ? Icons.grid_on : Icons.grid_off, size: 16),
+                  ),
+                  IconButton(
+                    tooltip: 'Perspective ruler',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+                    onPressed: () {
+                      controller.showPerspective = !controller.showPerspective;
+                      controller.touch();
+                    },
+                    icon: const Icon(Icons.change_history, size: 16),
+                  ),
+                  PopupMenuButton<SymmetryMode>(
+                    tooltip: 'Symmetry',
+                    padding: EdgeInsets.zero,
+                    onSelected: (m) {
+                      controller.symmetry = m;
+                      controller.touch();
+                    },
+                    itemBuilder: (context) => SymmetryMode.values
+                        .map((m) => PopupMenuItem(value: m, child: Text(m.name)))
+                        .toList(),
+                    icon: const Icon(Icons.flip, size: 16),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
