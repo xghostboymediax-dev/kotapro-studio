@@ -1,0 +1,30 @@
+name: kotapro
+description: KotaPro Studio (Windows and Mac) and KotaPro Lite (Android tablet) — offline-first painting and photo studio.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.3
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  cupertino_icons: ^1.0.8
+  archive: ^4.0.7
+  file_picker: ^10.3.3
+  image: ^4.5.4
+  path_provider: ^2.1.5
+  shared_preferences: ^2.5.3
+  uuid: ^4.5.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/brand/
+    - assets/legal/

@@ -1,0 +1,7 @@
+Welcome to the KotaPro Studio installer.
+
+This wizard installs KotaPro Studio into your Applications folder, the same place other Mac apps live.
+
+You will be asked to read and accept the license agreement. Do not duplicate, copy, or share KotaPro or this installer.
+
+Click Continue to review the license. When installation finishes, open KotaPro Studio from Applications or Launchpad.

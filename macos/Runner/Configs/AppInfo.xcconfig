@@ -1,0 +1,7 @@
+// Application-level settings for the Runner target.
+
+PRODUCT_NAME = KotaPro Studio
+
+PRODUCT_BUNDLE_IDENTIFIER = studio.kotapro.studio
+
+PRODUCT_COPYRIGHT = Copyright © 2026 KotaPro. All rights reserved.

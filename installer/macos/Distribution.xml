@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>KotaPro Studio</title>
+    <organization>studio.kotapro</organization>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <options customize="never" require-scripts="false" rootVolumeOnly="true"/>
+    <welcome file="welcome.txt" mime-type="text/plain"/>
+    <license file="license.txt" mime-type="text/plain"/>
+    <pkg-ref id="studio.kotapro.studio"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="studio.kotapro.studio"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="studio.kotapro.studio" visible="false">
+        <pkg-ref id="studio.kotapro.studio"/>
+    </choice>
+    <pkg-ref id="studio.kotapro.studio" version="1.0.0" onConclusion="none">KotaProStudio-component.pkg</pkg-ref>
+</installer-gui-script>

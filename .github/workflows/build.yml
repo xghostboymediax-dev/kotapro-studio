@@ -1,0 +1,169 @@
+name: Build KotaPro
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: KotaPro Studio (Windows)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python icon dependencies
+        run: pip install pillow
+
+      - name: Bootstrap Windows platform and icons
+        run: python scripts/bootstrap_platforms.py --skip-create
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Bundle MSVC CRT DLLs
+        shell: pwsh
+        run: |
+          $release = "build/windows/x64/runner/Release"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -property installationPath
+          $crtRoot = Join-Path $vs "VC\Redist\MSVC"
+          $crt = Get-ChildItem $crtRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          $dlls = @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "concrt140.dll")
+          foreach ($dll in $dlls) {
+            $found = Get-ChildItem -Path $crt.FullName -Recurse -Filter $dll | Where-Object { $_.FullName -match "\\x64\\" } | Select-Object -First 1
+            if ($found) { Copy-Item $found.FullName -Destination $release -Force }
+          }
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath "dist/KotaPro-Studio-Portable.zip" -Force
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Windows setup wizard
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { $iscc = "${env:ProgramFiles}\Inno Setup 6\ISCC.exe" }
+          & $iscc "installer/windows.iss"
+
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: KotaPro-Studio-Windows
+          path: |
+            dist/KotaPro-Studio-Setup-x64.exe
+            dist/KotaPro-Studio-Portable.zip
+          if-no-files-found: error
+
+  macos:
+    name: KotaPro Studio (Mac)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python icon dependencies
+        run: pip install pillow
+
+      - name: Bootstrap Mac platform and icons
+        run: python3 scripts/bootstrap_platforms.py --skip-create
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Test
+        run: flutter test
+
+      - name: Build Mac release
+        run: flutter build macos --release
+
+      - name: Package Mac setup wizard and disk image
+        run: bash scripts/package_macos.sh
+
+      - name: Upload Mac installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: KotaPro-Studio-macOS
+          path: |
+            dist/KotaPro-Studio.pkg
+            dist/KotaPro-Studio.dmg
+          if-no-files-found: error
+
+  android:
+    name: KotaPro Lite (Android)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python icon dependencies
+        run: pip install pillow
+
+      - name: Bootstrap Android platform, package id, and icons
+        run: python3 scripts/bootstrap_platforms.py --skip-create
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Test
+        run: flutter test
+
+      - name: Build Lite APK
+        run: flutter build apk --release --dart-define=KP_LITE=true
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk dist/KotaPro-Lite.apk
+
+      - name: Upload Android artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KotaPro-Lite-Android
+          path: dist/KotaPro-Lite.apk
+          if-no-files-found: error
