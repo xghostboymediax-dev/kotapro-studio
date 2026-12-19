@@ -21,9 +21,9 @@ import '../engine/selection.dart';
 import '../engine/shapes.dart';
 import '../engine/texture_brush.dart';
 import '../engine/undo_stack.dart';
+import '../io/document_io.dart';
 import '../io/file_gateway.dart';
 import '../io/image_codec.dart';
-import '../io/kota_codec.dart';
 import '../models/brush_preset.dart';
 import '../models/document.dart';
 import '../models/layer.dart';
@@ -467,46 +467,115 @@ class EditorController extends ChangeNotifier {
     refreshDisplay();
   }
 
-  Future<void> saveKota() async {
-    final bytes = KotaCodec.encode(document);
+  Future<void> saveKota() => saveProject();
+
+  Future<void> openKota() => openProject();
+
+  Future<void> saveProject() async {
+    final bytes = DocumentIo.saveKdp(document);
     final path = await files.saveBytes(
       bytes: bytes,
-      suggestedName: '${document.name}.kota',
-      extensions: const <String>['kota'],
+      suggestedName: '${document.name}.kdp',
+      extensions: DocumentIo.saveExtensions,
     );
     status = path == null ? 'Save cancelled' : 'Saved $path';
     notifyListeners();
   }
 
-  Future<void> openKota() async {
-    final bytes = await files.pickBytes(extensions: const <String>['kota']);
-    if (bytes == null) return;
-    document = KotaCodec.decode(bytes);
-    undo.clear();
-    status = 'Opened ${document.name}';
-    await refreshDisplay();
+  Future<void> saveProjectAs() => saveProject();
+
+  Future<void> openProject() async {
+    final picked = await files.pickFile(extensions: DocumentIo.openExtensions);
+    if (picked == null) return;
+    await openBytes(picked.bytes, filename: picked.name ?? picked.path);
   }
 
-  Future<void> importImage() async {
-    final bytes = await files.pickBytes(extensions: const <String>['png', 'jpg', 'jpeg', 'webp']);
-    if (bytes == null) return;
-    final decoded = ImageCodec.decode(bytes, maxEdge: limits.photoImportMaxEdge);
-    if (decoded == null) return;
-    document.embeddedPhoto = bytes;
-    final layer = KotaLayer(
-      name: 'Photo',
-      width: document.width,
-      height: document.height,
-    );
-    _blit(decoded, layer.pixels, document.width, document.height);
-    document.layers.add(layer);
-    document.activeLayerIndex = document.layers.length - 1;
-    status = 'Imported photo';
-    await refreshDisplay();
+  Future<void> openBytes(Uint8List bytes, {String? filename}) async {
+    try {
+      final opened = DocumentIo.open(bytes, filename: filename);
+      document = opened.document;
+      undo.clear();
+      selection = null;
+      status = 'Opened ${document.name} (${opened.format})';
+      await refreshDisplay();
+    } catch (error) {
+      status = 'Could not open file: $error';
+      notifyListeners();
+    }
+  }
+
+  Future<void> importImage() => importFile();
+
+  Future<void> importFile() async {
+    final picked = await files.pickFile(extensions: DocumentIo.openExtensions);
+    if (picked == null) return;
+    await importBytes(picked.bytes, filename: picked.name ?? picked.path);
+  }
+
+  Future<void> importBytes(Uint8List bytes, {String? filename}) async {
+    try {
+      final opened = DocumentIo.open(bytes, filename: filename);
+      if (opened.kind == OpenedKind.layered && opened.document.layers.length > 1) {
+        for (final layer in opened.document.layers) {
+          final copy = layer.duplicate(name: layer.name);
+          if (opened.document.width != document.width || opened.document.height != document.height) {
+            final fitted = KotaLayer(
+              name: layer.name,
+              width: document.width,
+              height: document.height,
+            );
+            _blit(
+              DecodedRaster(
+                width: opened.document.width,
+                height: opened.document.height,
+                pixels: layer.pixels,
+              ),
+              fitted.pixels,
+              document.width,
+              document.height,
+            );
+            fitted.visible = layer.visible;
+            fitted.opacity = layer.opacity;
+            fitted.blendMode = layer.blendMode;
+            document.layers.add(fitted);
+          } else {
+            document.layers.add(copy);
+          }
+        }
+        document.activeLayerIndex = document.layers.length - 1;
+        status = 'Imported ${opened.document.layers.length} layers';
+      } else {
+        final raster = opened.kind == OpenedKind.raster
+            ? DecodedRaster(
+                width: opened.document.width,
+                height: opened.document.height,
+                pixels: opened.document.layers.first.pixels,
+              )
+            : DecodedRaster(
+                width: opened.document.width,
+                height: opened.document.height,
+                pixels: Compositor.composite(opened.document).pixels,
+              );
+        document.embeddedPhoto = bytes;
+        final layer = KotaLayer(
+          name: opened.document.name,
+          width: document.width,
+          height: document.height,
+        );
+        _blit(raster, layer.pixels, document.width, document.height);
+        document.layers.add(layer);
+        document.activeLayerIndex = document.layers.length - 1;
+        status = 'Imported ${opened.format}';
+      }
+      await refreshDisplay();
+    } catch (error) {
+      status = 'Could not import file: $error';
+      notifyListeners();
+    }
   }
 
   Future<void> importReference() async {
-    final bytes = await files.pickBytes(extensions: const <String>['png', 'jpg', 'jpeg']);
+    final bytes = await files.pickBytes(extensions: ImageCodec.importExtensions);
     if (bytes == null) return;
     final decoded = ImageCodec.decode(bytes, maxEdge: 1024);
     if (decoded == null) return;
@@ -537,41 +606,39 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> exportPng() async {
-    final raster = composite;
-    final bytes = ImageCodec.encodePng(raster.pixels, raster.width, raster.height);
-    await files.saveBytes(bytes: bytes, suggestedName: '${document.name}.png', extensions: const ['png']);
-    status = 'Exported PNG';
+  Future<void> exportPng() => exportRaster(RasterExportFormat.png);
+
+  Future<void> exportJpg() => exportRaster(RasterExportFormat.jpg);
+
+  Future<void> exportGif() => exportRaster(RasterExportFormat.gif);
+
+  Future<void> exportPsd() async {
+    final bytes = DocumentIo.exportPsd(document);
+    await files.saveBytes(
+      bytes: bytes,
+      suggestedName: '${document.name}.psd',
+      extensions: const ['psd'],
+    );
+    status = 'Exported PSD';
     notifyListeners();
   }
 
-  Future<void> exportJpg() async {
-    final raster = composite;
-    final bytes = ImageCodec.encodeJpg(raster.pixels, raster.width, raster.height);
-    await files.saveBytes(bytes: bytes, suggestedName: '${document.name}.jpg', extensions: const ['jpg']);
-    status = 'Exported JPG';
-    notifyListeners();
-  }
-
-  Future<void> exportGif() async {
-    final frames = <DecodedRaster>[];
-    if (document.frames.isEmpty) {
-      final raster = composite;
-      frames.add(DecodedRaster(width: raster.width, height: raster.height, pixels: raster.pixels));
-    } else {
-      final live = document.layers;
-      for (final frame in document.frames) {
-        document.layers = frame.layers;
-        final raster = Compositor.composite(document);
-        for (var h = 0; h < frame.hold; h++) {
-          frames.add(DecodedRaster(width: raster.width, height: raster.height, pixels: raster.pixels));
-        }
-      }
-      document.layers = live;
-    }
-    final bytes = ImageCodec.encodeGif(frames, fps: document.fps);
-    await files.saveBytes(bytes: bytes, suggestedName: '${document.name}.gif', extensions: const ['gif']);
-    status = 'Exported GIF';
+  Future<void> exportRaster(RasterExportFormat format) async {
+    final bytes = DocumentIo.exportRaster(document, format);
+    final ext = switch (format) {
+      RasterExportFormat.png => 'png',
+      RasterExportFormat.jpg => 'jpg',
+      RasterExportFormat.webp => 'webp',
+      RasterExportFormat.tiff => 'tiff',
+      RasterExportFormat.bmp => 'bmp',
+      RasterExportFormat.gif => 'gif',
+    };
+    await files.saveBytes(
+      bytes: bytes,
+      suggestedName: '${document.name}.$ext',
+      extensions: <String>[ext],
+    );
+    status = 'Exported ${ext.toUpperCase()}';
     notifyListeners();
   }
 

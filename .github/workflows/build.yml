@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -69,6 +70,7 @@ jobs:
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { $iscc = "${env:ProgramFiles}\Inno Setup 6\ISCC.exe" }
           & $iscc "installer/windows.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload Windows installers
         uses: actions/upload-artifact@v4
@@ -81,7 +83,7 @@ jobs:
 
   macos:
     name: KotaPro Studio (Mac)
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
@@ -147,6 +149,17 @@ jobs:
       - name: Bootstrap Android platform, package id, and icons
         run: python3 scripts/bootstrap_platforms.py --skip-create
 
+      - name: Cache Gradle dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            android/.gradle
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/*.gradle*', 'android/**/gradle-wrapper.properties', 'pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
       - name: Flutter pub get
         run: flutter pub get
 
@@ -154,7 +167,20 @@ jobs:
         run: flutter test
 
       - name: Build Lite APK
-        run: flutter build apk --release --dart-define=KP_LITE=true
+        run: |
+          attempt=1
+          max=3
+          delay=20
+          until flutter build apk --release --dart-define=KP_LITE=true; do
+            if [ "$attempt" -ge "$max" ]; then
+              echo "flutter build apk failed after ${max} attempts"
+              exit 1
+            fi
+            echo "flutter build apk failed (attempt ${attempt}/${max}); retrying in ${delay}s"
+            sleep "$delay"
+            attempt=$((attempt + 1))
+            delay=$((delay * 2))
+          done
 
       - name: Rename APK
         run: |

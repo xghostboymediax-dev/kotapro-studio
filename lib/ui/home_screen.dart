@@ -4,6 +4,7 @@ import '../core/brand.dart';
 import '../core/kp_limits.dart';
 import '../state/editor_controller.dart';
 import 'editor_screen.dart';
+import 'widgets/file_drop_region.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.controller});
@@ -14,8 +15,17 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final limits = controller.limits;
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
+      body: FileDropRegion(
+        onDrop: (bytes, name) async {
+          await controller.openBytes(bytes, filename: name);
+          if (context.mounted) {
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => EditorScreen(controller: controller)),
+            );
+          }
+        },
+        child: Center(
+          child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560),
           child: Padding(
             padding: const EdgeInsets.all(24),
@@ -50,7 +60,7 @@ class HomeScreen extends StatelessWidget {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    await controller.openKota();
+                    await controller.openProject();
                     if (context.mounted) {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(builder: (_) => EditorScreen(controller: controller)),
@@ -58,13 +68,13 @@ class HomeScreen extends StatelessWidget {
                     }
                   },
                   icon: const Icon(Icons.folder_open),
-                  label: const Text('Open .kota project'),
+                  label: const Text('Open / Import'),
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: () async {
                     controller.newDocument(limits.lite ? 1280 : 1920, limits.lite ? 800 : 1080);
-                    await controller.importImage();
+                    await controller.importFile();
                     if (context.mounted) {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(builder: (_) => EditorScreen(controller: controller)),
@@ -72,11 +82,12 @@ class HomeScreen extends StatelessWidget {
                     }
                   },
                   icon: const Icon(Icons.photo),
-                  label: const Text('Import photo'),
+                  label: const Text('Import onto new canvas'),
                 ),
               ],
             ),
           ),
+        ),
         ),
       ),
     );
