@@ -102,6 +102,7 @@ class EditorController extends ChangeNotifier {
   Uint8List? clipboardPixels;
   int clipboardWidth = 0;
   int clipboardHeight = 0;
+  List<LayerStyle>? copiedLayerStyles;
   Uint8List? _previewOriginal;
   Uint8List? liquifyOriginal;
 
@@ -166,19 +167,34 @@ class EditorController extends ChangeNotifier {
   }
 
   void addLayer() {
-    document.layers.add(KotaLayer(
-      name: 'Layer ${document.layers.length + 1}',
-      width: document.width,
-      height: document.height,
-    ));
-    document.activeLayerIndex = document.layers.length - 1;
+    addLayerAbove();
+  }
+
+  void addLayerAbove() {
+    final insertAt = (document.activeLayerIndex + 1).clamp(0, document.layers.length);
+    document.layers.insert(
+      insertAt,
+      KotaLayer(
+        name: 'Layer ${document.layers.length + 1}',
+        width: document.width,
+        height: document.height,
+      ),
+    );
+    document.activeLayerIndex = insertAt;
+    touch();
     refreshDisplay();
+  }
+
+  void selectLayer(int index) {
+    document.activeLayerIndex = index;
+    touch();
   }
 
   void duplicateLayer() {
     final copy = document.activeLayer.duplicate();
     document.layers.insert(document.activeLayerIndex + 1, copy);
     document.activeLayerIndex += 1;
+    touch();
     refreshDisplay();
   }
 
@@ -186,6 +202,7 @@ class EditorController extends ChangeNotifier {
     if (document.layers.length <= 1) return;
     document.layers.removeAt(document.activeLayerIndex);
     document.activeLayerIndex = document.activeLayerIndex.clamp(0, document.layers.length - 1);
+    touch();
     refreshDisplay();
   }
 
@@ -784,6 +801,77 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void copyMerged() {
+    final raster = composite;
+    clipboardPixels = Uint8List.fromList(raster.pixels);
+    clipboardWidth = raster.width;
+    clipboardHeight = raster.height;
+    status = 'Copied merged';
+    notifyListeners();
+  }
+
+  void copyLayerStyle() {
+    copiedLayerStyles = document.activeLayer.styles.map((s) => s.copy()).toList();
+    status = 'Copied layer style';
+    notifyListeners();
+  }
+
+  void pasteLayerStyle() {
+    if (copiedLayerStyles == null) return;
+    document.activeLayer.styles = copiedLayerStyles!.map((s) => s.copy()).toList();
+    status = 'Pasted layer style';
+    touch();
+    refreshDisplay();
+  }
+
+  void clearLayerStyle() {
+    for (final style in document.activeLayer.styles) {
+      style.enabled = false;
+    }
+    status = 'Cleared layer style';
+    touch();
+    refreshDisplay();
+  }
+
+  bool get hasCopiedLayerStyle => copiedLayerStyles != null && copiedLayerStyles!.isNotEmpty;
+
+  bool get activeLayerHasEnabledStyles => document.activeLayer.styles.any((s) => s.enabled);
+
+  void layerViaCopy() {
+    _layerVia(cut: false);
+  }
+
+  void layerViaCut() {
+    _layerVia(cut: true);
+  }
+
+  void _layerVia({required bool cut}) {
+    final src = document.activeLayer;
+    final layer = KotaLayer(
+      name: cut ? '${src.name} cut' : '${src.name} copy',
+      width: document.width,
+      height: document.height,
+    );
+    for (var p = 0; p < document.width * document.height; p++) {
+      if (selection != null && selection![p] == 0) continue;
+      final i = p * 4;
+      layer.pixels[i] = src.pixels[i];
+      layer.pixels[i + 1] = src.pixels[i + 1];
+      layer.pixels[i + 2] = src.pixels[i + 2];
+      layer.pixels[i + 3] = src.pixels[i + 3];
+      if (cut) {
+        src.pixels[i] = 0;
+        src.pixels[i + 1] = 0;
+        src.pixels[i + 2] = 0;
+        src.pixels[i + 3] = 0;
+      }
+    }
+    document.layers.insert(document.activeLayerIndex + 1, layer);
+    document.activeLayerIndex += 1;
+    touch();
+    refreshDisplay();
+  }
+
   void cutLayer() {
     copyLayer();
     clearLayer();
@@ -866,6 +954,41 @@ class EditorController extends ChangeNotifier {
           }
         }
         selection![y * w + x] = (sum / n).round();
+      }
+    }
+    notifyListeners();
+  }
+
+  void expandSelection({int radius = 2}) {
+    _morphSelection(radius: radius, expand: true);
+  }
+
+  void contractSelection({int radius = 2}) {
+    _morphSelection(radius: radius, expand: false);
+  }
+
+  void _morphSelection({required int radius, required bool expand}) {
+    if (selection == null) return;
+    final src = Uint8List.fromList(selection!);
+    final w = document.width;
+    final h = document.height;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var hit = expand ? 0 : 255;
+        for (var oy = -radius; oy <= radius; oy++) {
+          for (var ox = -radius; ox <= radius; ox++) {
+            if (ox * ox + oy * oy > radius * radius) continue;
+            final xx = x + ox;
+            final yy = y + oy;
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) {
+              if (!expand) hit = 0;
+              continue;
+            }
+            final v = src[yy * w + xx];
+            hit = expand ? (v > hit ? v : hit) : (v < hit ? v : hit);
+          }
+        }
+        selection![y * w + x] = hit;
       }
     }
     notifyListeners();

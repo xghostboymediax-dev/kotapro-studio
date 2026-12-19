@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/blend_mode.dart';
 import '../../state/editor_controller.dart';
 import '../widgets/compact_controls.dart';
+import '../widgets/ps_context_menu.dart';
 
 class LayersPanel extends StatelessWidget {
   const LayersPanel({super.key, required this.controller, this.onOpenStyles});
@@ -49,6 +52,14 @@ class LayersPanel extends StatelessWidget {
                   controller.document.activeLayerIndex = layerIndex;
                   controller.touch();
                   onOpenStyles?.call();
+                },
+                onSecondaryTapDown: (details) {
+                  unawaited(showLayerContextMenu(
+                    context: context,
+                    controller: controller,
+                    globalPosition: details.globalPosition,
+                    layerIndex: layerIndex,
+                  ));
                 },
                 child: Material(
                   color: selected

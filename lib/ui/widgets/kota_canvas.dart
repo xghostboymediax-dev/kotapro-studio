@@ -1,9 +1,13 @@
 import 'dart:ui' as ui;
 
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../models/brush_preset.dart';
 import '../../state/editor_controller.dart';
+import 'ps_context_menu.dart';
 
 class KotaCanvas extends StatefulWidget {
   const KotaCanvas({super.key, required this.controller});
@@ -39,17 +43,35 @@ class _KotaCanvasState extends State<KotaCanvas> {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
         return Listener(
           onPointerDown: (e) {
+            if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
             final p = _toDoc(e.localPosition, size);
             final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
             c.beginStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
           onPointerMove: (e) {
+            if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
             final p = _toDoc(e.localPosition, size);
             final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
             c.extendStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
           },
-          onPointerUp: (_) => c.endStroke(),
+          onPointerUp: (e) {
+            if (e.buttons == kSecondaryMouseButton) {
+              return;
+            }
+            c.endStroke();
+          },
           child: GestureDetector(
+            onSecondaryTapDown: (details) {
+              unawaited(showCanvasContextMenu(
+                context: context,
+                controller: c,
+                globalPosition: details.globalPosition,
+              ));
+            },
             onScaleUpdate: (details) {
               if (details.pointerCount >= 2) {
                 c.viewScale = (c.viewScale * details.scale).clamp(0.2, 8);

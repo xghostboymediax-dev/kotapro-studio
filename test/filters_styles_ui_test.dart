@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kotapro/app.dart';
 import 'package:kotapro/core/prefs/app_prefs.dart';
@@ -11,6 +12,8 @@ import 'package:kotapro/models/blend_mode.dart';
 import 'package:kotapro/models/document.dart';
 import 'package:kotapro/models/layer.dart';
 import 'package:kotapro/models/layer_style.dart';
+import 'package:kotapro/state/editor_controller.dart';
+import 'package:kotapro/ui/widgets/kota_canvas.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -188,5 +191,113 @@ void main() {
     expect(find.text('Texture'), findsWidgets);
     expect(find.text('OK'), findsOneWidget);
     expect(find.text('Cancel'), findsOneWidget);
+  });
+
+  test('layer via copy, style clipboard, expand and contract mutate document state', () {
+    final prefs = AppPrefs.memory();
+    final controller = EditorController(prefs: prefs, files: MemoryFileGateway());
+    controller.document.activeLayer.pixels[3] = 255;
+    controller.selectAll();
+    controller.layerViaCopy();
+    expect(controller.document.layers.length, 3);
+    controller.copyLayerStyle();
+    expect(controller.hasCopiedLayerStyle, isTrue);
+    controller.document.activeLayer.styles.first.enabled = true;
+    expect(controller.activeLayerHasEnabledStyles, isTrue);
+    controller.clearLayerStyle();
+    expect(controller.activeLayerHasEnabledStyles, isFalse);
+    controller.pasteLayerStyle();
+    expect(controller.document.activeLayer.styles.length, controller.copiedLayerStyles!.length);
+    controller.contractSelection(radius: 1);
+    controller.expandSelection(radius: 1);
+    expect(controller.selection, isNotNull);
+  });
+
+  testWidgets('canvas right-click shows brush, selection, and general menus', (tester) async {
+    final prefs = AppPrefs.memory()..defaultMode = WorkspaceMode.studio;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(KotaApp(prefs: prefs, files: MemoryFileGateway()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New canvas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Studio'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Brush'), findsWidgets);
+    expect(find.text('Hardness'), findsWidgets);
+    expect(find.text('Flow'), findsWidgets);
+    await tester.tapAt(const Offset(8, 80));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Rect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Deselect'), findsOneWidget);
+    expect(find.text('Select Inverse'), findsOneWidget);
+    expect(find.text('Layer via Copy'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 80));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Move'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Free Transform'), findsOneWidget);
+    expect(find.text('Fit on Screen'), findsOneWidget);
+    expect(find.text('Filters & Effects…'), findsOneWidget);
+  });
+
+  testWidgets('layer row right-click exposes style clipboard and layer actions', (tester) async {
+    final prefs = AppPrefs.memory()..defaultMode = WorkspaceMode.studio;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(KotaApp(prefs: prefs, files: MemoryFileGateway()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New canvas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Studio'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Layer 1'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Blending Options / Layer Style…'), findsOneWidget);
+    expect(find.text('Rename Layer…'), findsOneWidget);
+    expect(find.text('Duplicate Layer'), findsOneWidget);
+    expect(find.text('Copy Layer Style'), findsOneWidget);
+    expect(find.text('Paste Layer Style'), findsOneWidget);
+    expect(find.text('Clear Layer Style'), findsOneWidget);
+
+    await tester.tap(find.text('Copy Layer Style'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Layer 1'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Paste Layer Style'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Layer 1'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Duplicate Layer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Layer 1 copy'), findsOneWidget);
+
+    await tester.tap(find.text('Layer 1 copy'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename Layer…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename Layer'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Layer 1 copy'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete Layer'));
+    await tester.pumpAndSettle();
+    expect(find.text('Layer 1 copy'), findsNothing);
   });
 }

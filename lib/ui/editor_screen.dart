@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -38,10 +41,16 @@ class _EditorScreenState extends State<EditorScreen> {
     super.initState();
     c.addListener(_onChange);
     c.refreshDisplay();
+    if (kIsWeb) {
+      unawaited(BrowserContextMenu.disableContextMenu());
+    }
   }
 
   @override
   void dispose() {
+    if (kIsWeb) {
+      unawaited(BrowserContextMenu.enableContextMenu());
+    }
     c.removeListener(_onChange);
     super.dispose();
   }
