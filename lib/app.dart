@@ -78,6 +78,7 @@ class _KotaAppState extends State<KotaApp> {
   @override
   void dispose() {
     _prefs?.removeListener(_onPrefs);
+    _controller?.dispose();
     super.dispose();
   }
 

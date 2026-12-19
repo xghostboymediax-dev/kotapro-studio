@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../core/ppi.dart';
 import 'layer.dart';
 import 'photo_settings.dart';
 
@@ -31,9 +32,11 @@ class KotaDocument {
     this.currentFrame = 0,
     PhotoSettings? photo,
     this.name = 'Untitled',
-    this.dpi = 72,
+    int dpi = 72,
+    int? ppi,
     this.backgroundColor = 0xFFF7F5EF,
-  })  : layers = layers ??
+  })  : ppi = PpiMath.clampPpi(ppi ?? dpi),
+        layers = layers ??
             <KotaLayer>[
               KotaLayer(name: 'Background', width: width, height: height)
                 ..pixels = _filled(width, height, backgroundColor),
@@ -50,8 +53,11 @@ class KotaDocument {
   int currentFrame;
   PhotoSettings photo;
   String name;
-  int dpi;
+  int ppi;
   int backgroundColor;
+
+  int get dpi => ppi;
+  set dpi(int value) => ppi = PpiMath.clampPpi(value);
   Uint8List? embeddedPhoto;
 
   int get activeLayerIndex {
@@ -94,7 +100,7 @@ class KotaDocument {
       currentFrame: currentFrame,
       photo: photo.copy(),
       name: name,
-      dpi: dpi,
+      ppi: ppi,
       backgroundColor: backgroundColor,
     )..embeddedPhoto =
         embeddedPhoto == null ? null : Uint8List.fromList(embeddedPhoto!);

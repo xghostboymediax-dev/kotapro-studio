@@ -22,11 +22,14 @@ fi
 
 mkdir -p "$DIST"
 rm -rf "$DIST/macos-pkg" "$DIST/macos-dmg"
-mkdir -p "$DIST/macos-pkg/root/Applications" "$DIST/macos-dmg"
+mkdir -p "$DIST/macos-pkg/root/Applications" "$DIST/macos-pkg/scripts" "$DIST/macos-dmg"
 
 cp -R "$APP_PATH" "$DIST/macos-pkg/root/Applications/KotaPro Studio.app"
+cp "$ROOT/installer/macos/scripts/preinstall" "$DIST/macos-pkg/scripts/preinstall"
+chmod +x "$DIST/macos-pkg/scripts/preinstall" "$ROOT/installer/macos/scripts/preinstall"
 pkgbuild \
   --root "$DIST/macos-pkg/root" \
+  --scripts "$DIST/macos-pkg/scripts" \
   --identifier studio.kotapro.studio \
   --version "$VERSION" \
   --install-location / \

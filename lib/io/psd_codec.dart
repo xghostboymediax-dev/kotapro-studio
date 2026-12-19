@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import '../core/ppi.dart';
 import '../engine/compositor.dart';
 import '../models/blend_mode.dart';
 import '../models/document.dart';
@@ -168,10 +169,11 @@ class _PsdWriter {
 
   Uint8List _resolutionInfo() {
     final out = BytesBuilder(copy: false);
-    _u32(out, 72 << 16);
+    final fixed = PpiMath.ppiToFixed16(doc.ppi);
+    _u32(out, fixed);
     _u16(out, 1);
     _u16(out, 1);
-    _u32(out, 72 << 16);
+    _u32(out, fixed);
     _u16(out, 1);
     _u16(out, 1);
     return out.takeBytes();
@@ -344,9 +346,10 @@ class _PsdReader {
       height: height,
       layers: layers,
       name: 'Untitled',
+      ppi: resources.ppi ?? 72,
     );
     doc.activeLayerIndex = layers.length - 1;
-    final meta = resources[PsdCodec.kotaResourceId];
+    final meta = resources.kota;
     if (meta != null) {
       _applyMetadata(doc, meta);
     }
@@ -357,7 +360,7 @@ class _PsdReader {
     _readHeader();
     _skipSection();
     final resources = _readResources();
-    return resources[PsdCodec.kotaResourceId];
+    return resources.kota;
   }
 
   void _readHeader() {
@@ -391,10 +394,11 @@ class _PsdReader {
     offset += length;
   }
 
-  Map<int, Map<String, Object?>> _readResources() {
+  _PsdResources _readResources() {
     final length = _u32();
     final end = offset + length;
-    final kota = <int, Map<String, Object?>>{};
+    Map<String, Object?>? kota;
+    int? ppi;
     while (offset + 8 <= end) {
       final sig = _ascii(4);
       final id = _u16();
@@ -408,17 +412,21 @@ class _PsdReader {
       if (size.isOdd) {
         offset += 1;
       }
+      if (sig == '8BIM' && id == 1005 && payload.length >= 4) {
+        final fixed = (payload[0] << 24) | (payload[1] << 16) | (payload[2] << 8) | payload[3];
+        ppi = PpiMath.ppiFromFixed16(fixed);
+      }
       if (sig == '8BIM' && id == PsdCodec.kotaResourceId) {
         try {
           final decoded = jsonDecode(utf8.decode(payload));
           if (decoded is Map) {
-            kota[id] = Map<String, Object?>.from(decoded);
+            kota = Map<String, Object?>.from(decoded);
           }
         } catch (_) {}
       }
     }
     offset = end;
-    return kota;
+    return _PsdResources(kota: kota, ppi: ppi);
   }
 
   List<KotaLayer> _readLayers() {
@@ -655,6 +663,10 @@ class _PsdReader {
 
   void _applyMetadata(KotaDocument doc, Map<String, Object?> meta) {
     doc.name = meta['name'] as String? ?? doc.name;
+    final metaPpi = (meta['ppi'] as num?)?.round() ?? (meta['dpi'] as num?)?.round();
+    if (metaPpi != null) {
+      doc.ppi = metaPpi;
+    }
     doc.fps = meta['fps'] as int? ?? doc.fps;
     doc.currentFrame = meta['currentFrame'] as int? ?? 0;
     doc.activeLayerIndex = meta['activeLayer'] as int? ?? doc.activeLayerIndex;
@@ -803,6 +815,13 @@ void _u32(BytesBuilder out, int value) {
 }
 
 void _i32(BytesBuilder out, int value) => _u32(out, value);
+
+class _PsdResources {
+  const _PsdResources({this.kota, this.ppi});
+
+  final Map<String, Object?>? kota;
+  final int? ppi;
+}
 
 void _pascal(BytesBuilder out, String value, {bool padEven = false, bool padTo4 = false}) {
   final chars = latin1.encode(value.length > 255 ? value.substring(0, 255) : value);

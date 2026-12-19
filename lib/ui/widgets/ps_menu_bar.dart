@@ -256,6 +256,7 @@ class PsMenuBar extends StatelessWidget {
                         controller.showGrid = !controller.showGrid;
                         controller.touch();
                       }),
+                      item(controller.showRulers ? 'Hide Rulers' : 'Rulers', controller.toggleRulers, shortcut: 'Ctrl+R'),
                       item('Toggle Perspective Rulers', () {
                         controller.showPerspective = !controller.showPerspective;
                         controller.touch();
@@ -333,6 +334,7 @@ class PsMenuBar extends StatelessWidget {
       width: result.width,
       height: result.height,
       dpi: result.dpi,
+      ppi: result.dpi,
       background: result.background,
       name: result.name,
     );

@@ -177,7 +177,10 @@ class ToolRail extends StatelessWidget {
                 ),
               ),
             ),
-            _SwatchStack(controller: controller),
+            ListenableBuilder(
+              listenable: controller.colorListenable,
+              builder: (context, _) => _SwatchStack(controller: controller),
+            ),
             const SizedBox(height: 6),
           ],
         ),

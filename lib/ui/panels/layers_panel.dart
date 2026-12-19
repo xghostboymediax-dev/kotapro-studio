@@ -81,7 +81,7 @@ class LayersPanel extends StatelessWidget {
                           icon: layer.visible ? Icons.visibility : Icons.visibility_off,
                           onPressed: () {
                             layer.visible = !layer.visible;
-                            controller.refreshDisplay();
+                            controller.refreshDisplay(chrome: false);
                           },
                         ),
                         Expanded(
@@ -133,7 +133,7 @@ class LayersPanel extends StatelessWidget {
                   onChanged: (mode) {
                     if (mode == null) return;
                     controller.document.activeLayer.blendMode = mode;
-                    controller.refreshDisplay();
+                    controller.refreshDisplay(chrome: false);
                   },
                 ),
                 CompactSliderRow(
@@ -143,7 +143,7 @@ class LayersPanel extends StatelessWidget {
                   max: 1,
                   onChanged: (v) {
                     controller.document.activeLayer.opacity = v;
-                    controller.refreshDisplay();
+                    controller.refreshDisplay(chrome: false);
                   },
                 ),
                 Row(
@@ -155,7 +155,7 @@ class LayersPanel extends StatelessWidget {
                         selected: controller.document.activeLayer.clippingMask,
                         onSelected: (v) {
                           controller.document.activeLayer.clippingMask = v;
-                          controller.refreshDisplay();
+                          controller.refreshDisplay(chrome: false);
                         },
                       ),
                     ),
@@ -171,7 +171,7 @@ class LayersPanel extends StatelessWidget {
                           } else {
                             controller.document.activeLayer.mask = null;
                           }
-                          controller.refreshDisplay();
+                          controller.refreshDisplay(chrome: false);
                         },
                       ),
                     ),

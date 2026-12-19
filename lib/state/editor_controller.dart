@@ -7,12 +7,14 @@ import 'package:uuid/uuid.dart';
 
 import '../brushes/brush_library.dart';
 import '../core/kp_limits.dart';
+import '../core/ppi.dart';
 import '../core/prefs/app_prefs.dart';
 import '../engine/brush_engine.dart';
 import '../engine/compositor.dart';
 import '../engine/document_ops.dart';
 import '../engine/filters.dart';
 import '../engine/flood_fill.dart';
+import '../engine/layer_cache.dart';
 import '../engine/layer_styles.dart';
 import '../engine/liquify.dart';
 import '../engine/photo_engine.dart';
@@ -80,6 +82,8 @@ class EditorController extends ChangeNotifier {
   double liquifyStrength = 0.45;
   bool showGrid = false;
   bool showGuides = false;
+  bool showRulers = false;
+  MeasureUnit rulerUnit = MeasureUnit.px;
   bool showPrintBleed = false;
   bool showPerspective = false;
   bool showReference = false;
@@ -94,11 +98,34 @@ class EditorController extends ChangeNotifier {
   ui.Image? displayImage;
   ui.Image? onionPrev;
   ui.Image? onionNext;
+  ui.Image? liveStrokeImage;
   int revision = 0;
   String status = 'Ready';
+  final LayerImageCache layerCache = LayerImageCache();
+  final ValueNotifier<int> canvasListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> viewListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> colorListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> hoverListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> liveStrokeListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> brushListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> layerUiListenable = ValueNotifier<int>(0);
+  Offset? hoverLocal;
+  Offset? hoverDoc;
+  Size canvasViewSize = Size.zero;
   final List<StrokePoint> _stroke = <StrokePoint>[];
   Offset? _dragStart;
   Uint8List? _beforeStroke;
+  Uint8List? _liveOverlay;
+  bool _liveOverlayStroke = false;
+  bool _refreshing = false;
+  bool _refreshQueued = false;
+  bool _queuedChrome = true;
+  Timer? _previewDebounce;
+  void Function(Uint8List pixels)? _pendingPreview;
+  int chromeRebuilds = 0;
+  int canvasPaints = 0;
+  bool _disposed = false;
+  int _refreshGeneration = 0;
   bool textBold = false;
   bool textItalic = false;
   double textSize = 32;
@@ -120,7 +147,28 @@ class EditorController extends ChangeNotifier {
 
   TrackLimits get limits => prefs.limits;
 
-  void touch() => notifyListeners();
+  void touch() {
+    chromeRebuilds++;
+    notifyListeners();
+  }
+
+  void notifyCanvas() {
+    canvasPaints++;
+    revision++;
+    canvasListenable.value++;
+  }
+
+  void notifyView() => viewListenable.value++;
+  void notifyColor() => colorListenable.value++;
+  void notifyHover() => hoverListenable.value++;
+  void notifyLiveStroke() => liveStrokeListenable.value++;
+  void notifyBrush() => brushListenable.value++;
+  void notifyLayerUi() => layerUiListenable.value++;
+
+  bool get usesLiveStrokeOverlay =>
+      tool == KotaTool.brush || tool == KotaTool.pencil || tool == KotaTool.airbrush;
+
+  List<StrokePoint> get liveStrokePoints => List<StrokePoint>.unmodifiable(_stroke);
 
   Raster get composite {
     final raster = Compositor.composite(document);
@@ -130,18 +178,56 @@ class EditorController extends ChangeNotifier {
     return raster;
   }
 
-  Future<void> refreshDisplay() async {
-    final raster = composite;
-    displayImage?.dispose();
-    displayImage = await _decodeRgba(raster.premultiplied(), raster.width, raster.height);
-    if (limits.flushLayerCaches) {
-      onionPrev?.dispose();
-      onionNext?.dispose();
-      onionPrev = null;
-      onionNext = null;
+  Future<void> refreshDisplay({bool chrome = true, bool invalidateActive = true}) async {
+    if (_disposed) {
+      return;
     }
-    revision++;
-    notifyListeners();
+    if (_refreshing) {
+      _refreshQueued = true;
+      _queuedChrome = _queuedChrome || chrome;
+      return;
+    }
+    _refreshing = true;
+    final generation = ++_refreshGeneration;
+    try {
+      if (invalidateActive && document.layers.isNotEmpty) {
+        document.activeLayer.markDirty();
+      }
+      ui.Image? next;
+      if (workspace == WorkspaceMode.photo) {
+        final raster = composite;
+        next = await decodeRgba(raster.premultiplied(), raster.width, raster.height);
+      } else {
+        await layerCache.ensure(document);
+        next = await layerCache.flatten(document);
+      }
+      if (_disposed || generation != _refreshGeneration) {
+        next?.dispose();
+        return;
+      }
+      final previous = displayImage;
+      displayImage = next;
+      previous?.dispose();
+      if (limits.flushLayerCaches) {
+        onionPrev?.dispose();
+        onionNext?.dispose();
+        onionPrev = null;
+        onionNext = null;
+      }
+      notifyCanvas();
+      notifyLayerUi();
+      if (chrome) {
+        touch();
+      }
+    } finally {
+      _refreshing = false;
+      if (!_disposed && _refreshQueued) {
+        final queuedChrome = _queuedChrome;
+        _refreshQueued = false;
+        _queuedChrome = true;
+        unawaited(refreshDisplay(chrome: queuedChrome, invalidateActive: false));
+      }
+    }
   }
 
   void setWorkspace(WorkspaceMode mode) {
@@ -169,6 +255,7 @@ class EditorController extends ChangeNotifier {
     color = backgroundColor;
     backgroundColor = previous;
     colorB = backgroundColor;
+    notifyColor();
     notifyListeners();
   }
 
@@ -176,18 +263,19 @@ class EditorController extends ChangeNotifier {
     color = 0xFF000000;
     backgroundColor = 0xFFFFFFFF;
     colorB = backgroundColor;
+    notifyColor();
     notifyListeners();
   }
 
   void setForeground(int value) {
     color = value;
-    notifyListeners();
+    notifyColor();
   }
 
   void setBackground(int value) {
     backgroundColor = value;
     colorB = value;
-    notifyListeners();
+    notifyColor();
   }
 
   void addCustomSwatch([int? value]) {
@@ -200,7 +288,52 @@ class EditorController extends ChangeNotifier {
 
   void setZoomPercent(double percent) {
     viewScale = (percent / 100).clamp(0.1, 16);
-    notifyListeners();
+    notifyView();
+  }
+
+  void setHover({Offset? local, Offset? doc, Size? viewSize}) {
+    hoverLocal = local;
+    hoverDoc = doc;
+    if (viewSize != null) {
+      canvasViewSize = viewSize;
+    }
+    notifyHover();
+  }
+
+  void clearHover() {
+    hoverLocal = null;
+    hoverDoc = null;
+    notifyHover();
+  }
+
+  void toggleRulers() {
+    showRulers = !showRulers;
+    touch();
+  }
+
+  void setRulerUnit(MeasureUnit unit) {
+    rulerUnit = unit;
+    touch();
+  }
+
+  void setDocumentPpi(int value, {bool resample = false}) {
+    final next = PpiMath.clampPpi(value);
+    if (resample && next != document.ppi) {
+      final sized = PpiMath.imageSizePixels(
+        width: document.width,
+        height: document.height,
+        oldPpi: document.ppi,
+        newPpi: next,
+        resample: true,
+      );
+      final fitted = limits.clampCanvas(sized.width, sized.height);
+      DocumentOps.resizeImage(document, fitted.width, fitted.height);
+      layerCache.invalidateAll();
+    }
+    document.ppi = next;
+    status = 'Resolution ${document.ppi} PPI';
+    touch();
+    refreshDisplay(chrome: false);
   }
 
   String get documentTabLabel {
@@ -234,6 +367,7 @@ class EditorController extends ChangeNotifier {
     int? width,
     int? height,
     int dpi = 72,
+    int? ppi,
     int background = 0xFFF7F5EF,
     String? name,
   }) {
@@ -246,7 +380,7 @@ class EditorController extends ChangeNotifier {
     final doc = KotaDocument(
       width: fitted.width,
       height: fitted.height,
-      dpi: dpi,
+      ppi: PpiMath.clampPpi(ppi ?? dpi),
       backgroundColor: background,
       name: name ?? 'Untitled-$untitled',
     );
@@ -295,12 +429,12 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void newDocument(int width, int height, {int dpi = 72, int backgroundColor = 0xFFF7F5EF, String name = 'Untitled'}) {
+  void newDocument(int width, int height, {int dpi = 72, int? ppi, int backgroundColor = 0xFFF7F5EF, String name = 'Untitled'}) {
     final fitted = limits.clampCanvas(width, height);
     document = KotaDocument(
       width: fitted.width,
       height: fitted.height,
-      dpi: dpi,
+      ppi: PpiMath.clampPpi(ppi ?? dpi),
       backgroundColor: backgroundColor,
       name: name,
     );
@@ -399,12 +533,24 @@ class EditorController extends ChangeNotifier {
       ..clear()
       ..add(point);
     _dragStart = Offset(point.x, point.y);
+    _liveOverlayStroke = usesLiveStrokeOverlay;
+    if (_liveOverlayStroke) {
+      _liveOverlay = Uint8List(document.width * document.height * 4);
+      _stampLiveOverlay(point);
+      notifyLiveStroke();
+      return;
+    }
     _applyLive(point);
   }
 
   void extendStroke(StrokePoint point) {
     if (_beforeStroke == null) return;
     _stroke.add(point);
+    if (_liveOverlayStroke) {
+      _stampLiveOverlay(point);
+      notifyLiveStroke();
+      return;
+    }
     _applyLive(point);
   }
 
@@ -417,7 +563,45 @@ class EditorController extends ChangeNotifier {
     _stroke.clear();
     _dragStart = null;
     liquifyOriginal = null;
-    refreshDisplay();
+    _liveOverlayStroke = false;
+    _liveOverlay = null;
+    liveStrokeImage?.dispose();
+    liveStrokeImage = null;
+    notifyLiveStroke();
+    refreshDisplay(chrome: false);
+  }
+
+  void _stampLiveOverlay(StrokePoint point) {
+    final overlay = _liveOverlay;
+    if (overlay == null) return;
+    BrushEngine.stamp(
+      pixels: overlay,
+      width: document.width,
+      height: document.height,
+      x: point.x,
+      y: point.y,
+      pressure: prefs.pressureSensitivity ? point.pressure : 1,
+      tilt: point.tilt,
+      settings: brush,
+      color: color,
+      erase: false,
+      selection: selection,
+      mask: document.activeLayer.mask,
+    );
+    unawaited(_decodeLiveOverlay());
+  }
+
+  Future<void> _decodeLiveOverlay() async {
+    final overlay = _liveOverlay;
+    if (overlay == null) return;
+    final next = await decodeRgba(LayerImageCache.premultiply(overlay), document.width, document.height);
+    if (!identical(overlay, _liveOverlay)) {
+      next?.dispose();
+      return;
+    }
+    liveStrokeImage?.dispose();
+    liveStrokeImage = next;
+    notifyLiveStroke();
   }
 
   void _applyLive(StrokePoint point) {
@@ -507,7 +691,8 @@ class EditorController extends ChangeNotifier {
       default:
         break;
     }
-    refreshDisplay();
+    document.activeLayer.markDirty();
+    refreshDisplay(chrome: false);
   }
 
   void _commitTool() {
@@ -519,7 +704,6 @@ class EditorController extends ChangeNotifier {
       case KotaTool.brush:
       case KotaTool.pencil:
       case KotaTool.airbrush:
-      case KotaTool.eraser:
         BrushEngine.paintStroke(
           pixels: layer.pixels,
           width: document.width,
@@ -527,7 +711,24 @@ class EditorController extends ChangeNotifier {
           points: _stroke,
           settings: brush,
           color: color,
-          erase: tool == KotaTool.eraser,
+          erase: false,
+          symmetry: symmetry,
+          selection: selection,
+          mask: layer.mask,
+        );
+        break;
+      case KotaTool.eraser:
+        if (_beforeStroke != null && _beforeStroke!.length == layer.pixels.length) {
+          layer.pixels = Uint8List.fromList(_beforeStroke!);
+        }
+        BrushEngine.paintStroke(
+          pixels: layer.pixels,
+          width: document.width,
+          height: document.height,
+          points: _stroke,
+          settings: brush,
+          color: color,
+          erase: true,
           symmetry: symmetry,
           selection: selection,
           mask: layer.mask,
@@ -1190,13 +1391,21 @@ class EditorController extends ChangeNotifier {
     final fitted = limits.clampCanvas(width, height);
     DocumentOps.resizeCanvas(document, fitted.width, fitted.height);
     selection = null;
+    layerCache.invalidateAll();
     refreshDisplay();
   }
 
-  void resizeImage(int width, int height) {
+  void resizeImage(int width, int height, {int? ppi}) {
+    if (ppi != null) {
+      document.ppi = PpiMath.clampPpi(ppi);
+    }
     final fitted = limits.clampCanvas(width, height);
-    DocumentOps.resizeImage(document, fitted.width, fitted.height);
+    if (fitted.width != document.width || fitted.height != document.height) {
+      DocumentOps.resizeImage(document, fitted.width, fitted.height);
+      layerCache.invalidateAll();
+    }
     selection = null;
+    status = PpiMath.documentSummary(document.width, document.height, document.ppi);
     refreshDisplay();
   }
 
@@ -1347,8 +1556,8 @@ class EditorController extends ChangeNotifier {
   }
 
   Future<void> exportPrintReady() async {
-    document.dpi = 300;
-    status = 'Print-ready export at 300 DPI';
+    document.ppi = 300;
+    status = 'Print-ready export at 300 PPI';
     notifyListeners();
     await exportRaster(RasterExportFormat.png);
   }
@@ -1406,24 +1615,35 @@ class EditorController extends ChangeNotifier {
 
   void zoomIn() {
     viewScale = (viewScale * 1.25).clamp(0.1, 16);
-    notifyListeners();
+    notifyView();
   }
 
   void zoomOut() {
     viewScale = (viewScale / 1.25).clamp(0.1, 16);
-    notifyListeners();
+    notifyView();
   }
 
   void fitOnScreen() {
     viewScale = 1;
     viewPan = Offset.zero;
-    notifyListeners();
+    notifyView();
   }
 
   void actualPixels() {
     viewScale = 1;
     viewPan = Offset.zero;
-    notifyListeners();
+    notifyView();
+  }
+
+  void panBy(Offset delta) {
+    viewPan += delta;
+    notifyView();
+  }
+
+  void zoomBy(double factor, Offset panDelta) {
+    viewScale = (viewScale * factor).clamp(0.2, 8);
+    viewPan += panDelta;
+    notifyView();
   }
 
   void resetWorkspace() {
@@ -1447,34 +1667,49 @@ class EditorController extends ChangeNotifier {
     if (_previewOriginal == null) {
       beginFilterPreview();
     }
-    document.activeLayer.pixels = Uint8List.fromList(_previewOriginal!);
+    _pendingPreview = apply;
+    _previewDebounce?.cancel();
+    _previewDebounce = Timer(const Duration(milliseconds: 24), _runFilterPreview);
+  }
+
+  void _runFilterPreview() {
+    final apply = _pendingPreview;
+    final original = _previewOriginal;
+    if (apply == null || original == null) {
+      return;
+    }
+    document.activeLayer.pixels = Uint8List.fromList(original);
     apply(document.activeLayer.pixels);
-    refreshDisplay();
+    refreshDisplay(chrome: false);
   }
 
   void commitFilterPreview() {
+    _previewDebounce?.cancel();
     if (_previewOriginal == null) return;
+    final apply = _pendingPreview;
+    document.activeLayer.pixels = Uint8List.fromList(_previewOriginal!);
+    apply?.call(document.activeLayer.pixels);
     final after = undo.snapshot(document, document.activeLayer.id);
     undo.push(
       layerId: document.activeLayer.id,
-      beforePng: _encodePreview(_previewOriginal!),
+      beforePng: Uint8List.fromList(_previewOriginal!),
       afterPng: after,
     );
     _previewOriginal = null;
+    _pendingPreview = null;
     status = 'Filter applied';
     notifyListeners();
+    refreshDisplay(chrome: false);
   }
 
   void cancelFilterPreview() {
+    _previewDebounce?.cancel();
+    _pendingPreview = null;
     if (_previewOriginal != null) {
       document.activeLayer.pixels = Uint8List.fromList(_previewOriginal!);
     }
     _previewOriginal = null;
-    refreshDisplay();
-  }
-
-  Uint8List _encodePreview(Uint8List pixels) {
-    return ImageCodec.encodePng(pixels, document.width, document.height);
+    refreshDisplay(chrome: false);
   }
 
   void applyUnsharp({double amount = 0.8, double radius = 2}) {
@@ -1579,20 +1814,27 @@ class EditorController extends ChangeNotifier {
     document.frames[document.currentFrame].layers = document.layers;
   }
 
-  Future<ui.Image?> _decodeRgba(Uint8List pixels, int width, int height) {
-    final completer = Completer<ui.Image>();
-    try {
-      ui.decodeImageFromPixels(
-        pixels,
-        width,
-        height,
-        ui.PixelFormat.rgba8888,
-        completer.complete,
-      );
-    } catch (_) {
-      return Future<ui.Image?>.value(null);
-    }
-    return completer.future;
+  @override
+  void dispose() {
+    _disposed = true;
+    _previewDebounce?.cancel();
+    displayImage?.dispose();
+    displayImage = null;
+    liveStrokeImage?.dispose();
+    liveStrokeImage = null;
+    onionPrev?.dispose();
+    onionPrev = null;
+    onionNext?.dispose();
+    onionNext = null;
+    layerCache.dispose();
+    canvasListenable.dispose();
+    viewListenable.dispose();
+    colorListenable.dispose();
+    hoverListenable.dispose();
+    liveStrokeListenable.dispose();
+    brushListenable.dispose();
+    layerUiListenable.dispose();
+    super.dispose();
   }
 
   void _blit(DecodedRaster src, Uint8List dst, int dw, int dh) {

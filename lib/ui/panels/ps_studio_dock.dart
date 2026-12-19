@@ -67,7 +67,12 @@ class _PsStudioDockState extends State<PsStudioDock> {
                       colorOpen = true;
                     }),
                     height: colorOpen ? 236 : 24,
-                    child: colorTab == 0 ? _colorBody() : _swatchesBody(),
+                    child: colorTab == 0
+                        ? ListenableBuilder(
+                            listenable: c.colorListenable,
+                            builder: (context, _) => _colorBody(),
+                          )
+                        : _swatchesBody(),
                   ),
                   _section(
                     dark: dark,
@@ -253,7 +258,8 @@ class _PsStudioDockState extends State<PsStudioDock> {
           ),
         ),
         Expanded(
-          child: GridView.builder(
+          child: RepaintBoundary(
+            child: GridView.builder(
             padding: const EdgeInsets.all(6),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 8,
@@ -277,6 +283,7 @@ class _PsStudioDockState extends State<PsStudioDock> {
                 ),
               );
             },
+          ),
           ),
         ),
       ],
@@ -329,7 +336,7 @@ class _PsStudioDockState extends State<PsStudioDock> {
                 for (final style in c.document.activeLayer.styles) {
                   if (style.kind == preset.$2) style.enabled = true;
                 }
-                c.refreshDisplay();
+                c.refreshDisplay(chrome: false);
               },
             ),
           CompactIconAction(
@@ -365,7 +372,7 @@ class _PsStudioDockState extends State<PsStudioDock> {
                       onChanged: (mode) {
                         if (mode == null) return;
                         layer.blendMode = mode;
-                        c.refreshDisplay();
+                        c.refreshDisplay(chrome: false);
                       },
                     ),
                   ),
@@ -374,7 +381,7 @@ class _PsStudioDockState extends State<PsStudioDock> {
                     width: 72,
                     child: _percentField('Opacity', layer.opacity, (v) {
                       layer.opacity = v;
-                      c.refreshDisplay();
+                      c.refreshDisplay(chrome: false);
                     }),
                   ),
                 ],
@@ -400,7 +407,7 @@ class _PsStudioDockState extends State<PsStudioDock> {
                   Expanded(
                     child: _percentField('Fill', layer.fill, (v) {
                       layer.fill = v;
-                      c.refreshDisplay();
+                      c.refreshDisplay(chrome: false);
                     }),
                   ),
                 ],
@@ -439,7 +446,7 @@ class _PsStudioDockState extends State<PsStudioDock> {
                         icon: item.visible ? Icons.visibility : Icons.visibility_off,
                         onPressed: () {
                           item.visible = !item.visible;
-                          c.refreshDisplay();
+                          c.refreshDisplay(chrome: false);
                         },
                       ),
                       GestureDetector(
@@ -456,6 +463,13 @@ class _PsStudioDockState extends State<PsStudioDock> {
                             color: PsChrome.raised(dark),
                             border: Border.all(color: PsChrome.border(dark)),
                           ),
+                          child: c.layerCache.thumbFor(item.id) == null
+                              ? null
+                              : RawImage(
+                                  image: c.layerCache.thumbFor(item.id),
+                                  fit: BoxFit.cover,
+                                  filterQuality: FilterQuality.none,
+                                ),
                         ),
                       ),
                       Expanded(
