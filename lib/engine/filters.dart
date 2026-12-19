@@ -280,6 +280,38 @@ class Filters {
     }
   }
 
+  static void invert(Uint8List pixels) {
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      pixels[i] = 255 - pixels[i];
+      pixels[i + 1] = 255 - pixels[i + 1];
+      pixels[i + 2] = 255 - pixels[i + 2];
+    }
+  }
+
+  static void desaturate(Uint8List pixels) {
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      final y = clamp8(luminance(pixels[i], pixels[i + 1], pixels[i + 2]) * 255);
+      pixels[i] = y;
+      pixels[i + 1] = y;
+      pixels[i + 2] = y;
+    }
+  }
+
+  static void brightnessContrast(Uint8List pixels, {double brightness = 0, double contrast = 0}) {
+    final c = (1 + contrast).clamp(0.0, 3.0);
+    for (var i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] == 0) continue;
+      for (var ch = 0; ch < 3; ch++) {
+        final v = ((pixels[i + ch] / 255.0 - 0.5) * c + 0.5 + brightness).clamp(0.0, 1.0);
+        pixels[i + ch] = clamp8(v * 255);
+      }
+    }
+  }
+
+  static void autoContrast(Uint8List pixels) => autoTone(pixels);
+
   static void autoTone(Uint8List pixels) {
     var minV = 255, maxV = 0;
     for (var i = 0; i < pixels.length; i += 4) {

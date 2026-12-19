@@ -388,7 +388,7 @@ Widget _slider(String label, double value, double min, double max, ValueChanged<
   );
 }
 
-enum AdjustmentKind { curves, levels, hueSat, colorBalance, gradientMap, clarify, autoTone }
+enum AdjustmentKind { curves, levels, hueSat, colorBalance, gradientMap, clarify, autoTone, brightnessContrast }
 
 Future<void> showAdjustmentDialog(BuildContext context, EditorController c, AdjustmentKind kind) async {
   c.beginFilterPreview();
@@ -424,6 +424,9 @@ Future<void> showAdjustmentDialog(BuildContext context, EditorController c, Adju
               case AdjustmentKind.autoTone:
                 Filters.autoTone(pixels);
                 break;
+              case AdjustmentKind.brightnessContrast:
+                Filters.brightnessContrast(pixels, brightness: a, contrast: b - 1);
+                break;
             }
           });
         }
@@ -435,17 +438,17 @@ Future<void> showAdjustmentDialog(BuildContext context, EditorController c, Adju
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (kind == AdjustmentKind.levels || kind == AdjustmentKind.hueSat || kind == AdjustmentKind.colorBalance)
-                  _slider(kind == AdjustmentKind.levels ? 'Black' : 'A', a, kind == AdjustmentKind.colorBalance ? -1 : 0, 1, (v) {
+                if (kind == AdjustmentKind.levels || kind == AdjustmentKind.hueSat || kind == AdjustmentKind.colorBalance || kind == AdjustmentKind.brightnessContrast)
+                  _slider(kind == AdjustmentKind.levels ? 'Black' : (kind == AdjustmentKind.brightnessContrast ? 'Brightness' : 'A'), a, kind == AdjustmentKind.colorBalance || kind == AdjustmentKind.brightnessContrast ? -1 : 0, 1, (v) {
                     setState(() => a = v);
                     preview();
                   }),
                 if (kind != AdjustmentKind.autoTone && kind != AdjustmentKind.gradientMap)
-                  _slider(kind == AdjustmentKind.levels ? 'White' : 'B', b, 0, kind == AdjustmentKind.hueSat ? 2 : 1, (v) {
+                  _slider(kind == AdjustmentKind.levels ? 'White' : 'B', b, 0, kind == AdjustmentKind.hueSat || kind == AdjustmentKind.brightnessContrast ? 2 : 1, (v) {
                     setState(() => b = v);
                     preview();
                   }),
-                if (kind != AdjustmentKind.autoTone && kind != AdjustmentKind.gradientMap)
+                if (kind != AdjustmentKind.autoTone && kind != AdjustmentKind.gradientMap && kind != AdjustmentKind.brightnessContrast)
                   _slider(kind == AdjustmentKind.clarify ? 'Strength' : 'Gamma', g, kind == AdjustmentKind.curves ? 0.2 : 0, kind == AdjustmentKind.curves ? 3 : 1, (v) {
                     setState(() => g = v);
                     preview();
@@ -484,5 +487,31 @@ String _adjustmentTitle(AdjustmentKind kind) {
       return 'Clarify (Corel Photo X2)';
     case AdjustmentKind.autoTone:
       return 'Auto Tone';
+    case AdjustmentKind.brightnessContrast:
+      return 'Brightness/Contrast';
+  }
+}
+
+Future<void> showExpandContractDialog(BuildContext context, EditorController c, {required bool expand}) async {
+  var radius = 2.0;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        title: Text(expand ? 'Expand Selection' : 'Contract Selection'),
+        content: Slider(value: radius, min: 1, max: 24, onChanged: (v) => setState(() => radius = v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
+        ],
+      ),
+    ),
+  );
+  if (ok == true) {
+    if (expand) {
+      c.expandSelection(radius: radius.round());
+    } else {
+      c.contractSelection(radius: radius.round());
+    }
   }
 }

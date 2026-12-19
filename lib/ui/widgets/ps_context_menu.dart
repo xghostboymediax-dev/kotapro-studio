@@ -4,68 +4,14 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../brushes/brush_library.dart';
-import '../../models/layer.dart';
 import '../../models/tools.dart';
 import '../../state/editor_controller.dart';
 import '../dialogs/editor_dialogs.dart';
 import '../dialogs/filters_dialog.dart';
 import '../dialogs/layer_style_dialog.dart';
+import '../dialogs/retouch_studio_dialog.dart';
 import 'compact_controls.dart';
-
-class PsMenuAction {
-  const PsMenuAction({
-    required this.id,
-    required this.label,
-    required this.icon,
-    this.shortcut,
-    this.enabled = true,
-  });
-
-  final String id;
-  final String label;
-  final IconData icon;
-  final String? shortcut;
-  final bool enabled;
-}
-
-RelativeRect psMenuPosition(BuildContext context, Offset global, {double width = 280, double height = 420}) {
-  final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
-  final size = overlay.size;
-  final left = global.dx.clamp(8.0, (size.width - width - 8).clamp(8.0, size.width));
-  final top = global.dy.clamp(8.0, (size.height - height - 8).clamp(8.0, size.height));
-  return RelativeRect.fromLTRB(left, top, size.width - left - width, size.height - top);
-}
-
-PopupMenuItem<String> psMenuItem(PsMenuAction action) {
-  return PopupMenuItem<String>(
-    value: action.id,
-    enabled: action.enabled,
-    height: 32,
-    padding: const EdgeInsets.symmetric(horizontal: 10),
-    child: Row(
-      children: [
-        Icon(action.icon, size: 16),
-        const SizedBox(width: 8),
-        Expanded(child: Text(action.label, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12))),
-        if (action.shortcut != null)
-          Text(action.shortcut!, style: const TextStyle(fontSize: 11, color: Color(0xFF9A968C))),
-      ],
-    ),
-  );
-}
-
-Future<String?> showPsMenu({
-  required BuildContext context,
-  required Offset globalPosition,
-  required List<PopupMenuEntry<String>> items,
-}) {
-  return showMenu<String>(
-    context: context,
-    position: psMenuPosition(context, globalPosition),
-    constraints: const BoxConstraints(minWidth: 240, maxWidth: 300, maxHeight: 520),
-    items: items,
-  );
-}
+import 'ps_cascade_menu.dart';
 
 bool isPaintTool(KotaTool tool) {
   switch (tool) {
@@ -91,90 +37,172 @@ Future<void> showCanvasContextMenu({
     await showBrushContextPopup(context: context, controller: controller, globalPosition: globalPosition);
     return;
   }
-  if (isSelectTool(controller.tool) || controller.selection != null) {
-    await _showSelectionMenu(context, controller, globalPosition);
-    return;
-  }
-  await _showGeneralMenu(context, controller, globalPosition);
-}
-
-Future<void> _showSelectionMenu(BuildContext context, EditorController c, Offset global) async {
-  final choice = await showPsMenu(
+  final choice = await showPsCascadeMenu(
     context: context,
-    globalPosition: global,
-    items: [
-      psMenuItem(const PsMenuAction(id: 'deselect', label: 'Deselect', icon: Icons.deselect, shortcut: 'Ctrl+D')),
-      psMenuItem(const PsMenuAction(id: 'inverse', label: 'Select Inverse', icon: Icons.flip, shortcut: 'Shift+Ctrl+I')),
-      psMenuItem(const PsMenuAction(id: 'all', label: 'Select All', icon: Icons.select_all, shortcut: 'Ctrl+A')),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'feather', label: 'Feather…', icon: Icons.blur_on)),
-      psMenuItem(const PsMenuAction(id: 'expand', label: 'Expand Selection', icon: Icons.open_in_full)),
-      psMenuItem(const PsMenuAction(id: 'contract', label: 'Contract Selection', icon: Icons.close_fullscreen)),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'viaCopy', label: 'Layer via Copy', icon: Icons.copy_all, shortcut: 'Ctrl+J')),
-      psMenuItem(const PsMenuAction(id: 'viaCut', label: 'Layer via Cut', icon: Icons.content_cut, shortcut: 'Shift+Ctrl+J')),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'transform', label: 'Free Transform', icon: Icons.transform, shortcut: 'Ctrl+T')),
-      psMenuItem(const PsMenuAction(id: 'fill', label: 'Fill…', icon: Icons.format_color_fill)),
-      psMenuItem(const PsMenuAction(id: 'stroke', label: 'Stroke…', icon: Icons.border_outer)),
-      psMenuItem(const PsMenuAction(id: 'clear', label: 'Clear / Delete Selection', icon: Icons.delete_outline)),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'flipH', label: 'Flip Horizontal', icon: Icons.flip)),
-      psMenuItem(const PsMenuAction(id: 'flipV', label: 'Flip Vertical', icon: Icons.flip_camera_android)),
-      psMenuItem(const PsMenuAction(id: 'rotCW', label: 'Rotate 90° CW', icon: Icons.rotate_right)),
-      psMenuItem(const PsMenuAction(id: 'rotCCW', label: 'Rotate 90° CCW', icon: Icons.rotate_left)),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'copy', label: 'Copy', icon: Icons.copy, shortcut: 'Ctrl+C')),
-      psMenuItem(const PsMenuAction(id: 'copyMerged', label: 'Copy Merged', icon: Icons.copy_all, shortcut: 'Shift+Ctrl+C')),
-      psMenuItem(const PsMenuAction(id: 'cut', label: 'Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X')),
-      psMenuItem(PsMenuAction(id: 'paste', label: 'Paste', icon: Icons.paste, shortcut: 'Ctrl+V', enabled: c.clipboardPixels != null)),
-    ],
+    globalPosition: globalPosition,
+    entries: canvasMenuEntries(controller, selectionMode: isSelectTool(controller.tool) || controller.selection != null),
   );
   if (!context.mounted || choice == null) return;
-  await _runCanvasAction(context, c, choice);
+  await runStudioMenuAction(context, controller, choice);
 }
 
-Future<void> _showGeneralMenu(BuildContext context, EditorController c, Offset global) async {
-  final choice = await showPsMenu(
-    context: context,
-    globalPosition: global,
-    items: [
-      psMenuItem(const PsMenuAction(id: 'transform', label: 'Free Transform', icon: Icons.transform, shortcut: 'Ctrl+T')),
-      psMenuItem(const PsMenuAction(id: 'flipH', label: 'Flip Horizontal', icon: Icons.flip)),
-      psMenuItem(const PsMenuAction(id: 'flipV', label: 'Flip Vertical', icon: Icons.flip_camera_android)),
-      psMenuItem(const PsMenuAction(id: 'rotCW', label: 'Rotate 90° CW', icon: Icons.rotate_right)),
-      psMenuItem(const PsMenuAction(id: 'rotCCW', label: 'Rotate 90° CCW', icon: Icons.rotate_left)),
-      psMenuItem(const PsMenuAction(id: 'rot180', label: 'Rotate 180°', icon: Icons.rotate_90_degrees_cw)),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'style', label: 'Blending Options / Layer Style…', icon: Icons.auto_awesome)),
-      psMenuItem(const PsMenuAction(id: 'dup', label: 'Duplicate Layer', icon: Icons.copy, shortcut: 'Ctrl+J')),
-      psMenuItem(const PsMenuAction(id: 'new', label: 'New Layer', icon: Icons.add, shortcut: 'Ctrl+Shift+N')),
-      psMenuItem(const PsMenuAction(id: 'merge', label: 'Merge Down', icon: Icons.merge, shortcut: 'Ctrl+E')),
-      psMenuItem(const PsMenuAction(id: 'flatten', label: 'Flatten Image', icon: Icons.layers)),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'copy', label: 'Copy', icon: Icons.copy, shortcut: 'Ctrl+C')),
-      psMenuItem(const PsMenuAction(id: 'cut', label: 'Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X')),
-      psMenuItem(PsMenuAction(id: 'paste', label: 'Paste', icon: Icons.paste, shortcut: 'Ctrl+V', enabled: c.clipboardPixels != null)),
-      psMenuItem(const PsMenuAction(id: 'fill', label: 'Fill…', icon: Icons.format_color_fill)),
-      psMenuItem(const PsMenuAction(id: 'all', label: 'Select All', icon: Icons.select_all, shortcut: 'Ctrl+A')),
-      psMenuItem(const PsMenuAction(id: 'deselect', label: 'Deselect', icon: Icons.deselect, shortcut: 'Ctrl+D')),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'zoomIn', label: 'Zoom In', icon: Icons.zoom_in, shortcut: 'Ctrl++')),
-      psMenuItem(const PsMenuAction(id: 'zoomOut', label: 'Zoom Out', icon: Icons.zoom_out, shortcut: 'Ctrl+-')),
-      psMenuItem(const PsMenuAction(id: 'fit', label: 'Fit on Screen', icon: Icons.fit_screen, shortcut: 'Ctrl+0')),
-      psMenuItem(const PsMenuAction(id: 'actual', label: 'Actual Pixels (100%)', icon: Icons.photo_size_select_actual, shortcut: 'Ctrl+1')),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'filters', label: 'Filters & Effects…', icon: Icons.filter)),
-      psMenuItem(const PsMenuAction(id: 'gauss', label: 'Gaussian Blur…', icon: Icons.blur_on)),
-      psMenuItem(const PsMenuAction(id: 'liquify', label: 'Liquify…', icon: Icons.waves)),
-      psMenuItem(const PsMenuAction(id: 'clarify', label: 'Clarify…', icon: Icons.auto_fix_high)),
+List<PsCascadeEntry> canvasMenuEntries(EditorController c, {required bool selectionMode}) {
+  return <PsCascadeEntry>[
+    if (selectionMode) ...[
+      const PsCascadeEntry.item(id: 'deselect', label: 'Deselect', icon: Icons.deselect, shortcut: 'Ctrl+D'),
+      const PsCascadeEntry.item(id: 'inverse', label: 'Select Inverse', icon: Icons.flip, shortcut: 'Shift+Ctrl+I'),
+      const PsCascadeEntry.item(id: 'all', label: 'Select All', icon: Icons.select_all, shortcut: 'Ctrl+A'),
+      const PsCascadeEntry.item(id: 'viaCopy', label: 'Layer via Copy', icon: Icons.copy_all, shortcut: 'Ctrl+J'),
+      const PsCascadeEntry.divider(),
+    ] else ...[
+      const PsCascadeEntry.item(id: 'transform', label: 'Free Transform', icon: Icons.transform, shortcut: 'Ctrl+T'),
+      const PsCascadeEntry.item(id: 'fit', label: 'Fit on Screen', icon: Icons.fit_screen, shortcut: 'Ctrl+0'),
+      const PsCascadeEntry.item(id: 'filters', label: 'Filters & Effects…', icon: Icons.filter),
+      const PsCascadeEntry.divider(),
     ],
-  );
-  if (!context.mounted || choice == null) return;
-  await _runCanvasAction(context, c, choice);
+    ...studioPowerEntries(c),
+  ];
 }
 
-Future<void> _runCanvasAction(BuildContext context, EditorController c, String choice) async {
+List<PsCascadeEntry> studioPowerEntries(EditorController c) {
+  return <PsCascadeEntry>[
+    const PsCascadeEntry.submenu(
+      label: 'Transform',
+      icon: Icons.transform,
+      children: [
+        PsCascadeEntry.item(id: 'transform', label: 'Free Transform', icon: Icons.transform, shortcut: 'Ctrl+T'),
+        PsCascadeEntry.item(id: 'flipH', label: 'Flip Horizontal', icon: Icons.flip),
+        PsCascadeEntry.item(id: 'flipV', label: 'Flip Vertical', icon: Icons.flip_camera_android),
+        PsCascadeEntry.item(id: 'rotCW', label: 'Rotate 90° CW', icon: Icons.rotate_right),
+        PsCascadeEntry.item(id: 'rotCCW', label: 'Rotate 90° CCW', icon: Icons.rotate_left),
+        PsCascadeEntry.item(id: 'rot180', label: 'Rotate 180°', icon: Icons.rotate_90_degrees_cw),
+        PsCascadeEntry.item(id: 'scaleFit', label: 'Scale/Fit to Canvas', icon: Icons.fit_screen),
+      ],
+    ),
+    const PsCascadeEntry.submenu(
+      label: 'Quick Adjustments',
+      icon: Icons.tune,
+      children: [
+        PsCascadeEntry.item(id: 'levels', label: 'Levels…', icon: Icons.tonality),
+        PsCascadeEntry.item(id: 'curves', label: 'Curves…', icon: Icons.show_chart),
+        PsCascadeEntry.item(id: 'hueSat', label: 'Hue/Saturation…', icon: Icons.palette),
+        PsCascadeEntry.item(id: 'brightContrast', label: 'Brightness/Contrast…', icon: Icons.brightness_6),
+        PsCascadeEntry.item(id: 'colorBalance', label: 'Color Balance…', icon: Icons.color_lens),
+        PsCascadeEntry.item(id: 'autoTone', label: 'Auto Tone', icon: Icons.auto_fix_high),
+        PsCascadeEntry.item(id: 'autoContrast', label: 'Auto Contrast', icon: Icons.contrast),
+        PsCascadeEntry.item(id: 'invert', label: 'Invert', icon: Icons.invert_colors),
+        PsCascadeEntry.item(id: 'desaturate', label: 'Desaturate / Black & White', icon: Icons.filter_b_and_w),
+      ],
+    ),
+    PsCascadeEntry.submenu(
+      label: 'Selection & Masking',
+      icon: Icons.select_all,
+      children: [
+        const PsCascadeEntry.item(id: 'all', label: 'Select All', icon: Icons.select_all, shortcut: 'Ctrl+A'),
+        const PsCascadeEntry.item(id: 'deselect', label: 'Deselect', icon: Icons.deselect, shortcut: 'Ctrl+D'),
+        const PsCascadeEntry.item(id: 'inverse', label: 'Select Inverse', icon: Icons.flip, shortcut: 'Shift+Ctrl+I'),
+        const PsCascadeEntry.item(id: 'feather', label: 'Feather…', icon: Icons.blur_on),
+        const PsCascadeEntry.item(id: 'expand', label: 'Expand…', icon: Icons.open_in_full),
+        const PsCascadeEntry.item(id: 'contract', label: 'Contract…', icon: Icons.close_fullscreen),
+        const PsCascadeEntry.item(id: 'viaCopy', label: 'Layer via Copy', icon: Icons.copy_all, shortcut: 'Ctrl+J'),
+        const PsCascadeEntry.item(id: 'viaCut', label: 'Layer via Cut', icon: Icons.content_cut, shortcut: 'Shift+Ctrl+J'),
+        PsCascadeEntry.item(
+          id: 'toggleMask',
+          label: c.document.activeLayer.mask == null ? 'Add Layer Mask' : 'Toggle Layer Mask',
+          icon: Icons.gradient,
+        ),
+        PsCascadeEntry.item(
+          id: c.document.activeLayer.clippingMask ? 'releaseClip' : 'clip',
+          label: c.document.activeLayer.clippingMask ? 'Release Clipping Mask' : 'Create Clipping Mask',
+          icon: Icons.content_cut,
+        ),
+      ],
+    ),
+    PsCascadeEntry.submenu(
+      label: 'Layer Style (fx)',
+      icon: Icons.auto_awesome,
+      children: [
+        const PsCascadeEntry.item(id: 'style', label: 'Layer Style (fx)…', icon: Icons.auto_awesome),
+        const PsCascadeEntry.item(id: 'copyStyle', label: 'Copy Layer Style', icon: Icons.copy_all),
+        PsCascadeEntry.item(id: 'pasteStyle', label: 'Paste Layer Style', icon: Icons.paste, enabled: c.hasCopiedLayerStyle),
+        PsCascadeEntry.item(id: 'clearStyle', label: 'Clear Layer Style', icon: Icons.layers_clear, enabled: c.activeLayerHasEnabledStyles),
+        const PsCascadeEntry.item(id: 'fill', label: 'Fill…', icon: Icons.format_color_fill),
+        const PsCascadeEntry.item(id: 'stroke', label: 'Stroke…', icon: Icons.border_outer),
+        const PsCascadeEntry.item(id: 'merge', label: 'Merge Down', icon: Icons.merge, shortcut: 'Ctrl+E'),
+        const PsCascadeEntry.item(id: 'mergeVis', label: 'Merge Visible', icon: Icons.layers),
+        const PsCascadeEntry.item(id: 'flatten', label: 'Flatten Image', icon: Icons.layers_outlined),
+      ],
+    ),
+    const PsCascadeEntry.submenu(
+      label: 'Arrange',
+      icon: Icons.flip_to_front,
+      children: [
+        PsCascadeEntry.item(id: 'front', label: 'Bring to Front', icon: Icons.vertical_align_top, shortcut: 'Shift+Ctrl+]'),
+        PsCascadeEntry.item(id: 'forward', label: 'Bring Forward', icon: Icons.arrow_upward, shortcut: 'Ctrl+]'),
+        PsCascadeEntry.item(id: 'backward', label: 'Send Backward', icon: Icons.arrow_downward, shortcut: 'Ctrl+['),
+        PsCascadeEntry.item(id: 'back', label: 'Send to Back', icon: Icons.vertical_align_bottom, shortcut: 'Shift+Ctrl+['),
+      ],
+    ),
+    const PsCascadeEntry.submenu(
+      label: 'Align to Canvas',
+      icon: Icons.align_horizontal_center,
+      children: [
+        PsCascadeEntry.item(id: 'alignLeft', label: 'Align Left', icon: Icons.align_horizontal_left),
+        PsCascadeEntry.item(id: 'alignHCenter', label: 'Align Horizontal Center', icon: Icons.align_horizontal_center),
+        PsCascadeEntry.item(id: 'alignRight', label: 'Align Right', icon: Icons.align_horizontal_right),
+        PsCascadeEntry.item(id: 'alignTop', label: 'Align Top', icon: Icons.align_vertical_top),
+        PsCascadeEntry.item(id: 'alignVCenter', label: 'Align Vertical Center', icon: Icons.align_vertical_center),
+        PsCascadeEntry.item(id: 'alignBottom', label: 'Align Bottom', icon: Icons.align_vertical_bottom),
+        PsCascadeEntry.item(id: 'alignCenter', label: 'Center on Page', icon: Icons.filter_center_focus),
+      ],
+    ),
+    const PsCascadeEntry.submenu(
+      label: 'Fitting',
+      icon: Icons.aspect_ratio,
+      children: [
+        PsCascadeEntry.item(id: 'fillFrame', label: 'Fill Frame Proportionally', icon: Icons.crop_free),
+        PsCascadeEntry.item(id: 'fitProp', label: 'Fit Content Proportionally', icon: Icons.fit_screen),
+        PsCascadeEntry.item(id: 'fitFrame', label: 'Fit Content to Frame', icon: Icons.fullscreen),
+        PsCascadeEntry.item(id: 'centerContent', label: 'Center Content', icon: Icons.center_focus_strong),
+      ],
+    ),
+    PsCascadeEntry.submenu(
+      label: 'Layout & Guides',
+      icon: Icons.grid_on,
+      children: [
+        PsCascadeEntry.item(id: 'grid', label: c.showGrid ? 'Hide Grid' : 'Toggle Grid', icon: Icons.grid_on),
+        PsCascadeEntry.item(id: 'guides', label: c.showGuides ? 'Hide Guides / Rulers' : 'Toggle Guides / Rulers', icon: Icons.straighten),
+        PsCascadeEntry.item(id: 'bleed', label: c.showPrintBleed ? 'Hide Print Bleed & Trim' : 'Toggle Print Bleed & Trim Preview', icon: Icons.crop),
+        PsCascadeEntry.item(id: 'lock', label: c.document.activeLayer.locked ? 'Unlock Layer Position' : 'Lock Layer Position', icon: Icons.lock),
+        const PsCascadeEntry.item(id: 'rasterize', label: 'Convert Type to Outlines / Rasterize Layer', icon: Icons.grid_on),
+        const PsCascadeEntry.item(id: 'exportPrint', label: 'Export Print-Ready (300 DPI)…', icon: Icons.print),
+      ],
+    ),
+    const PsCascadeEntry.submenu(
+      label: 'Facetune Retouch Plugin',
+      icon: Icons.face_retouching_natural,
+      children: [
+        PsCascadeEntry.item(id: 'retouchStudio', label: 'Open Retouch Studio…', icon: Icons.face_retouching_natural),
+        PsCascadeEntry.item(id: 'smoothSkin', label: 'Smooth Skin', icon: Icons.blur_on),
+        PsCascadeEntry.item(id: 'healBrush', label: 'Blemish / Heal Brush', icon: Icons.healing),
+        PsCascadeEntry.item(id: 'whiten', label: 'Whiten & Brighten', icon: Icons.wb_sunny),
+        PsCascadeEntry.item(id: 'reshape', label: 'Reshape / Liquify Face & Body', icon: Icons.waves),
+        PsCascadeEntry.item(id: 'detailPop', label: 'Detail Pop & Clarify', icon: Icons.auto_fix_high),
+        PsCascadeEntry.item(id: 'matte', label: 'Matte / De-Shine', icon: Icons.tonality),
+        PsCascadeEntry.item(id: 'glow', label: 'Glamour Glow / Relight', icon: Icons.flare),
+      ],
+    ),
+    const PsCascadeEntry.divider(),
+    const PsCascadeEntry.item(id: 'copy', label: 'Copy', icon: Icons.copy, shortcut: 'Ctrl+C'),
+    const PsCascadeEntry.item(id: 'cut', label: 'Cut', icon: Icons.content_cut, shortcut: 'Ctrl+X'),
+    PsCascadeEntry.item(id: 'paste', label: 'Paste', icon: Icons.paste, shortcut: 'Ctrl+V', enabled: c.clipboardPixels != null),
+    const PsCascadeEntry.item(id: 'zoomIn', label: 'Zoom In', icon: Icons.zoom_in, shortcut: 'Ctrl++'),
+    const PsCascadeEntry.item(id: 'zoomOut', label: 'Zoom Out', icon: Icons.zoom_out, shortcut: 'Ctrl+-'),
+    const PsCascadeEntry.item(id: 'actual', label: 'Actual Pixels (100%)', icon: Icons.photo_size_select_actual, shortcut: 'Ctrl+1'),
+  ];
+}
+
+Future<void> runStudioMenuAction(BuildContext context, EditorController c, String choice) async {
   switch (choice) {
     case 'deselect':
       c.deselect();
@@ -189,10 +217,10 @@ Future<void> _runCanvasAction(BuildContext context, EditorController c, String c
       await showFeatherDialog(context, c);
       break;
     case 'expand':
-      c.expandSelection();
+      await showExpandContractDialog(context, c, expand: true);
       break;
     case 'contract':
-      c.contractSelection();
+      await showExpandContractDialog(context, c, expand: false);
       break;
     case 'viaCopy':
       c.layerViaCopy();
@@ -277,6 +305,149 @@ Future<void> _runCanvasAction(BuildContext context, EditorController c, String c
       break;
     case 'clarify':
       await showFiltersDialog(context, c, initial: FilterTab.clarify);
+      break;
+    case 'scaleFit':
+      c.scaleFitToCanvas();
+      break;
+    case 'levels':
+      await showAdjustmentDialog(context, c, AdjustmentKind.levels);
+      break;
+    case 'curves':
+      await showAdjustmentDialog(context, c, AdjustmentKind.curves);
+      break;
+    case 'hueSat':
+      await showAdjustmentDialog(context, c, AdjustmentKind.hueSat);
+      break;
+    case 'brightContrast':
+      await showAdjustmentDialog(context, c, AdjustmentKind.brightnessContrast);
+      break;
+    case 'colorBalance':
+      await showAdjustmentDialog(context, c, AdjustmentKind.colorBalance);
+      break;
+    case 'autoTone':
+      await showAdjustmentDialog(context, c, AdjustmentKind.autoTone);
+      break;
+    case 'autoContrast':
+      c.applyAutoContrast();
+      break;
+    case 'invert':
+      c.applyInvert();
+      break;
+    case 'desaturate':
+      c.applyDesaturate();
+      break;
+    case 'toggleMask':
+      c.toggleLayerMask();
+      break;
+    case 'clip':
+      c.setClippingMask(true);
+      break;
+    case 'releaseClip':
+      c.releaseClippingMask();
+      break;
+    case 'copyStyle':
+      c.copyLayerStyle();
+      break;
+    case 'pasteStyle':
+      c.pasteLayerStyle();
+      break;
+    case 'clearStyle':
+      c.clearLayerStyle();
+      break;
+    case 'mergeVis':
+      c.mergeVisible();
+      break;
+    case 'front':
+      c.bringToFront();
+      break;
+    case 'forward':
+      c.bringForward();
+      break;
+    case 'backward':
+      c.sendBackward();
+      break;
+    case 'back':
+      c.sendToBack();
+      break;
+    case 'alignLeft':
+      c.alignActiveLayer('left');
+      break;
+    case 'alignHCenter':
+      c.alignActiveLayer('hcenter');
+      break;
+    case 'alignRight':
+      c.alignActiveLayer('right');
+      break;
+    case 'alignTop':
+      c.alignActiveLayer('top');
+      break;
+    case 'alignVCenter':
+      c.alignActiveLayer('vcenter');
+      break;
+    case 'alignBottom':
+      c.alignActiveLayer('bottom');
+      break;
+    case 'alignCenter':
+      c.alignActiveLayer('center');
+      break;
+    case 'fillFrame':
+      c.fitActiveLayer(fillFrame: true, proportional: true);
+      break;
+    case 'fitProp':
+      c.fitActiveLayer(fillFrame: false, proportional: true);
+      break;
+    case 'fitFrame':
+      c.fitActiveLayer(fillFrame: true, proportional: false);
+      break;
+    case 'centerContent':
+      c.alignActiveLayer('center');
+      break;
+    case 'grid':
+      c.showGrid = !c.showGrid;
+      c.touch();
+      break;
+    case 'guides':
+      c.showGuides = !c.showGuides;
+      c.showPerspective = c.showGuides;
+      c.touch();
+      break;
+    case 'bleed':
+      c.showPrintBleed = !c.showPrintBleed;
+      c.touch();
+      break;
+    case 'lock':
+      c.document.activeLayer.locked = !c.document.activeLayer.locked;
+      c.touch();
+      break;
+    case 'rasterize':
+      c.rasterizeLayer();
+      break;
+    case 'exportPrint':
+      await c.exportPrintReady();
+      break;
+    case 'retouchStudio':
+      await showRetouchStudioDialog(context, c);
+      break;
+    case 'smoothSkin':
+      c.applySmoothSkin();
+      break;
+    case 'healBrush':
+      c.openRetouchMode(RetouchKind.heal);
+      break;
+    case 'whiten':
+      c.applyWhitenBrighten();
+      break;
+    case 'reshape':
+      c.openLiquifyReshape();
+      break;
+    case 'detailPop':
+      c.applyDetailPop();
+      break;
+    case 'matte':
+      c.applyMatteDeShine();
+      break;
+    case 'glow':
+      c.applyGlamourGlow();
       break;
   }
 }
@@ -464,6 +635,31 @@ class _BrushPopupCardState extends State<_BrushPopupCard> {
                       widget.onClose();
                     },
                   ),
+                  CompactIconAction(
+                    tooltip: 'Facetune Retouch Plugin',
+                    icon: Icons.face_retouching_natural,
+                    onPressed: () {
+                      widget.onClose();
+                      unawaited(showRetouchStudioDialog(context, c));
+                    },
+                  ),
+                  CompactIconAction(
+                    tooltip: 'Studio actions',
+                    icon: Icons.more_horiz,
+                    onPressed: () {
+                      widget.onClose();
+                      unawaited(() async {
+                        final choice = await showPsCascadeMenu(
+                          context: context,
+                          globalPosition: Offset.zero,
+                          entries: studioPowerEntries(c),
+                        );
+                        if (context.mounted && choice != null) {
+                          await runStudioMenuAction(context, c, choice);
+                        }
+                      }());
+                    },
+                  ),
                 ],
               ),
             ],
@@ -482,64 +678,36 @@ Future<void> showLayerContextMenu({
 }) async {
   controller.selectLayer(layerIndex);
   final layer = controller.document.layers[layerIndex];
-  final canRasterize = layer.kind != LayerKind.raster;
-  final choice = await showPsMenu(
+  final choice = await showPsCascadeMenu(
     context: context,
     globalPosition: globalPosition,
-    items: [
-      psMenuItem(const PsMenuAction(id: 'style', label: 'Blending Options / Layer Style…', icon: Icons.auto_awesome)),
-      psMenuItem(const PsMenuAction(id: 'rename', label: 'Rename Layer…', icon: Icons.drive_file_rename_outline)),
-      psMenuItem(const PsMenuAction(id: 'dup', label: 'Duplicate Layer', icon: Icons.copy, shortcut: 'Ctrl+J')),
-      psMenuItem(PsMenuAction(
+    entries: [
+      const PsCascadeEntry.item(id: 'style', label: 'Blending Options / Layer Style…', icon: Icons.auto_awesome),
+      const PsCascadeEntry.item(id: 'rename', label: 'Rename Layer…', icon: Icons.drive_file_rename_outline),
+      const PsCascadeEntry.item(id: 'dup', label: 'Duplicate Layer', icon: Icons.copy, shortcut: 'Ctrl+J'),
+      PsCascadeEntry.item(
         id: 'delete',
         label: 'Delete Layer',
         icon: Icons.delete_outline,
         enabled: controller.document.layers.length > 1,
-      )),
-      psMenuItem(const PsMenuAction(id: 'newAbove', label: 'New Layer Above', icon: Icons.add, shortcut: 'Ctrl+Shift+N')),
-      const PopupMenuDivider(),
-      psMenuItem(PsMenuAction(
-        id: layer.clippingMask ? 'releaseClip' : 'clip',
-        label: layer.clippingMask ? 'Release Clipping Mask' : 'Create Clipping Mask',
-        icon: Icons.content_cut,
-      )),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'copyStyle', label: 'Copy Layer Style', icon: Icons.copy_all)),
-      psMenuItem(PsMenuAction(
-        id: 'pasteStyle',
-        label: 'Paste Layer Style',
-        icon: Icons.paste,
-        enabled: controller.hasCopiedLayerStyle,
-      )),
-      psMenuItem(PsMenuAction(
-        id: 'clearStyle',
-        label: 'Clear Layer Style',
-        icon: Icons.layers_clear,
-        enabled: controller.activeLayerHasEnabledStyles,
-      )),
-      const PopupMenuDivider(),
-      psMenuItem(PsMenuAction(id: 'rasterize', label: 'Rasterize Layer', icon: Icons.grid_on, enabled: canRasterize)),
-      psMenuItem(PsMenuAction(
-        id: 'lock',
-        label: layer.locked ? 'Unlock Layer' : 'Lock Layer',
-        icon: layer.locked ? Icons.lock_open : Icons.lock,
-      )),
-      psMenuItem(PsMenuAction(
+      ),
+      const PsCascadeEntry.item(id: 'newAbove', label: 'New Layer Above', icon: Icons.add, shortcut: 'Ctrl+Shift+N'),
+      const PsCascadeEntry.divider(),
+      const PsCascadeEntry.item(id: 'copyStyle', label: 'Copy Layer Style', icon: Icons.copy_all),
+      PsCascadeEntry.item(id: 'pasteStyle', label: 'Paste Layer Style', icon: Icons.paste, enabled: controller.hasCopiedLayerStyle),
+      PsCascadeEntry.item(id: 'clearStyle', label: 'Clear Layer Style', icon: Icons.layers_clear, enabled: controller.activeLayerHasEnabledStyles),
+      const PsCascadeEntry.divider(),
+      PsCascadeEntry.item(
         id: 'vis',
         label: layer.visible ? 'Hide Layer' : 'Show Layer',
         icon: layer.visible ? Icons.visibility_off : Icons.visibility,
-      )),
-      const PopupMenuDivider(),
-      psMenuItem(const PsMenuAction(id: 'merge', label: 'Merge Down', icon: Icons.merge, shortcut: 'Ctrl+E')),
-      psMenuItem(const PsMenuAction(id: 'mergeVis', label: 'Merge Visible', icon: Icons.layers)),
-      psMenuItem(const PsMenuAction(id: 'flatten', label: 'Flatten Image', icon: Icons.layers_outlined)),
+      ),
+      const PsCascadeEntry.divider(),
+      ...studioPowerEntries(controller),
     ],
   );
   if (!context.mounted || choice == null) return;
   switch (choice) {
-    case 'style':
-      await showLayerStyleDialog(context, controller);
-      break;
     case 'rename':
       await showRenameLayerDialog(context, controller);
       break;
@@ -552,40 +720,13 @@ Future<void> showLayerContextMenu({
     case 'newAbove':
       controller.addLayerAbove();
       break;
-    case 'clip':
-      controller.setClippingMask(true);
-      break;
-    case 'releaseClip':
-      controller.releaseClippingMask();
-      break;
-    case 'copyStyle':
-      controller.copyLayerStyle();
-      break;
-    case 'pasteStyle':
-      controller.pasteLayerStyle();
-      break;
-    case 'clearStyle':
-      controller.clearLayerStyle();
-      break;
-    case 'rasterize':
-      controller.rasterizeLayer();
-      break;
-    case 'lock':
-      layer.locked = !layer.locked;
-      controller.touch();
-      break;
     case 'vis':
       layer.visible = !layer.visible;
+      controller.touch();
       unawaited(controller.refreshDisplay());
       break;
-    case 'merge':
-      controller.mergeDown();
-      break;
-    case 'mergeVis':
-      controller.mergeVisible();
-      break;
-    case 'flatten':
-      controller.flatten();
+    default:
+      await runStudioMenuAction(context, controller, choice);
       break;
   }
 }

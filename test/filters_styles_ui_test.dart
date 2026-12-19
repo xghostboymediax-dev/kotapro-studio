@@ -300,4 +300,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Layer 1 copy'), findsNothing);
   });
+
+  test('arrange, align, invert, desaturate, and retouch passes change document pixels or order', () {
+    final controller = EditorController(prefs: AppPrefs.memory(), files: MemoryFileGateway());
+    final layer = controller.document.activeLayer;
+    layer.pixels[3] = 255;
+    layer.pixels[0] = 40;
+    layer.pixels[1] = 80;
+    layer.pixels[2] = 120;
+    final before = Uint8List.fromList(layer.pixels);
+    controller.applyInvert();
+    expect(layer.pixels[0], 215);
+    controller.applyDesaturate();
+    expect(layer.pixels[0], layer.pixels[1]);
+    controller.applySmoothSkin(strength: 0.8);
+    controller.applyWhitenBrighten();
+    controller.applyDetailPop();
+    controller.applyMatteDeShine();
+    controller.applyGlamourGlow();
+    expect(layer.pixels, isNot(equals(before)));
+
+    controller.document.layers[0].pixels[3] = 255;
+    controller.selectLayer(0);
+    controller.bringToFront();
+    expect(controller.document.layers.last.name, 'Background');
+    controller.sendToBack();
+    expect(controller.document.layers.first.name, 'Background');
+
+    controller.selectLayer(controller.document.layers.length - 1);
+    controller.document.activeLayer.pixels.fillRange(0, controller.document.activeLayer.pixels.length, 0);
+    final w = controller.document.width;
+    final i = (10 * w + 10) * 4;
+    controller.document.activeLayer.pixels[i + 3] = 255;
+    controller.alignActiveLayer('left');
+    expect(controller.document.activeLayer.pixels[10 * w * 4 + 3], 255);
+    controller.fitActiveLayer(fillFrame: false, proportional: true);
+    controller.showPrintBleed = true;
+    controller.showGuides = true;
+    expect(controller.showPrintBleed, isTrue);
+    expect(controller.showGuides, isTrue);
+  });
+
+  testWidgets('right-click menus expose Arrange, Align, Fitting, Guides, and Facetune actions', (tester) async {
+    final prefs = AppPrefs.memory()..defaultMode = WorkspaceMode.studio;
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(KotaApp(prefs: prefs, files: MemoryFileGateway()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New canvas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Studio'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Move'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Transform'), findsWidgets);
+    expect(find.text('Quick Adjustments'), findsOneWidget);
+    expect(find.text('Arrange'), findsOneWidget);
+    expect(find.text('Align to Canvas'), findsOneWidget);
+    expect(find.text('Fitting'), findsOneWidget);
+    expect(find.text('Layout & Guides'), findsOneWidget);
+    expect(find.text('Facetune Retouch Plugin'), findsOneWidget);
+
+    await tester.tap(find.text('Arrange'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bring to Front'), findsOneWidget);
+    expect(find.text('Send to Back'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 80));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Align to Canvas'));
+    await tester.pumpAndSettle();
+    expect(find.text('Center on Page'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 80));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fitting'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fit Content Proportionally'), findsOneWidget);
+    await tester.tapAt(const Offset(8, 80));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(KotaCanvas), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Layout & Guides'));
+    await tester.pumpAndSettle();
+    expect(find.text('Toggle Print Bleed & Trim Preview'), findsOneWidget);
+    await tester.tap(find.text('Toggle Print Bleed & Trim Preview'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Layer 1'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Facetune Retouch Plugin'), findsOneWidget);
+    await tester.tap(find.text('Facetune Retouch Plugin'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open Retouch Studio…'), findsOneWidget);
+    expect(find.text('Smooth Skin'), findsOneWidget);
+    expect(find.text('Blemish / Heal Brush'), findsOneWidget);
+    await tester.tap(find.text('Open Retouch Studio…'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retouch Studio (Facetune)'), findsOneWidget);
+    expect(find.text('Smooth Skin'), findsWidgets);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+  });
 }

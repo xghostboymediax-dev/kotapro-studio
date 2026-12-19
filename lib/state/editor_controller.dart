@@ -69,6 +69,8 @@ class EditorController extends ChangeNotifier {
   double liquifyRadius = 48;
   double liquifyStrength = 0.45;
   bool showGrid = false;
+  bool showGuides = false;
+  bool showPrintBleed = false;
   bool showPerspective = false;
   bool showReference = false;
   bool show3d = false;
@@ -1039,6 +1041,126 @@ class EditorController extends ChangeNotifier {
       flipV: flipV,
     );
     refreshDisplay();
+  }
+
+  void commitPixelEdit(void Function(Uint8List pixels) edit) {
+    final before = undo.snapshot(document, document.activeLayer.id);
+    edit(document.activeLayer.pixels);
+    final after = undo.snapshot(document, document.activeLayer.id);
+    undo.push(layerId: document.activeLayer.id, beforePng: before, afterPng: after);
+    touch();
+    refreshDisplay();
+  }
+
+  void bringToFront() {
+    final index = document.activeLayerIndex;
+    if (index >= document.layers.length - 1) return;
+    reorderLayer(index, document.layers.length - 1);
+  }
+
+  void bringForward() {
+    final index = document.activeLayerIndex;
+    if (index >= document.layers.length - 1) return;
+    reorderLayer(index, index + 1);
+  }
+
+  void sendBackward() {
+    final index = document.activeLayerIndex;
+    if (index <= 0) return;
+    reorderLayer(index, index - 1);
+  }
+
+  void sendToBack() {
+    final index = document.activeLayerIndex;
+    if (index <= 0) return;
+    reorderLayer(index, 0);
+  }
+
+  void alignActiveLayer(String edge) {
+    commitPixelEdit((_) => DocumentOps.alignLayer(document.activeLayer, edge: edge));
+  }
+
+  void fitActiveLayer({required bool fillFrame, required bool proportional}) {
+    commitPixelEdit((_) => DocumentOps.fitLayerContent(
+          document.activeLayer,
+          fillFrame: fillFrame,
+          proportional: proportional,
+        ));
+  }
+
+  void scaleFitToCanvas() {
+    fitActiveLayer(fillFrame: false, proportional: true);
+  }
+
+  void applyInvert() {
+    commitPixelEdit(Filters.invert);
+  }
+
+  void applyDesaturate() {
+    commitPixelEdit(Filters.desaturate);
+  }
+
+  void applyAutoContrast() {
+    commitPixelEdit(Filters.autoContrast);
+  }
+
+  void applyBrightnessContrast({double brightness = 0.08, double contrast = 0.12}) {
+    commitPixelEdit((pixels) => Filters.brightnessContrast(pixels, brightness: brightness, contrast: contrast));
+  }
+
+  void toggleLayerMask() {
+    if (document.activeLayer.mask == null) {
+      document.activeLayer.enableMask();
+    } else {
+      document.activeLayer.mask = null;
+    }
+    touch();
+    refreshDisplay();
+  }
+
+  void toggleClippingMask() {
+    document.activeLayer.clippingMask = !document.activeLayer.clippingMask;
+    touch();
+    refreshDisplay();
+  }
+
+  void applySmoothSkin({double strength = 0.55}) {
+    commitPixelEdit((pixels) => Retouch.smoothSkin(pixels, document.width, document.height, strength: strength));
+  }
+
+  void applyWhitenBrighten({double amount = 0.28}) {
+    commitPixelEdit((pixels) => Retouch.whitenBrighten(pixels, amount: amount));
+  }
+
+  void applyDetailPop({double strength = 6}) {
+    commitPixelEdit((pixels) => Retouch.detailPop(pixels, document.width, document.height, strength: strength));
+  }
+
+  void applyMatteDeShine({double amount = 0.35}) {
+    commitPixelEdit((pixels) => Retouch.matteDeShine(pixels, amount: amount));
+  }
+
+  void applyGlamourGlow({double amount = 0.28}) {
+    commitPixelEdit((pixels) => Retouch.glamourGlow(pixels, document.width, document.height, amount: amount));
+  }
+
+  void openRetouchMode(RetouchKind kind) {
+    retouchKind = kind;
+    setTool(KotaTool.retouch);
+    setWorkspace(WorkspaceMode.photo);
+  }
+
+  void openLiquifyReshape() {
+    liquifyMode = LiquifyMode.push;
+    retouchKind = RetouchKind.reshape;
+    setTool(KotaTool.liquify);
+  }
+
+  Future<void> exportPrintReady() async {
+    document.dpi = 300;
+    status = 'Print-ready export at 300 DPI';
+    notifyListeners();
+    await exportRaster(RasterExportFormat.png);
   }
 
   void resetTransform() {

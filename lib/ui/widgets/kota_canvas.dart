@@ -121,6 +121,12 @@ class _CanvasPainter extends CustomPainter {
     if (controller.showPerspective) {
       _perspective(canvas, dest, controller.perspectiveVanishing);
     }
+    if (controller.showGuides) {
+      _guides(canvas, dest);
+    }
+    if (controller.showPrintBleed) {
+      _printBleed(canvas, dest);
+    }
     if (controller.workspace.name == 'photo' && controller.document.photo.showBeforeAfter) {
       final split = dest.left + dest.width * controller.document.photo.beforeAfter;
       canvas.drawLine(
@@ -161,6 +167,38 @@ class _CanvasPainter extends CustomPainter {
       final dy = dest.top + dest.height * (y / h);
       canvas.drawLine(Offset(dest.left, dy), Offset(dest.right, dy), paint);
     }
+  }
+
+  void _guides(Canvas canvas, Rect dest) {
+    final paint = Paint()
+      ..color = const Color(0x883BA0FF)
+      ..strokeWidth = 1;
+    canvas.drawLine(Offset(dest.center.dx, dest.top), Offset(dest.center.dx, dest.bottom), paint);
+    canvas.drawLine(Offset(dest.left, dest.center.dy), Offset(dest.right, dest.center.dy), paint);
+    final insetX = dest.width * 0.05;
+    final insetY = dest.height * 0.05;
+    canvas.drawRect(
+      Rect.fromLTRB(dest.left + insetX, dest.top + insetY, dest.right - insetX, dest.bottom - insetY),
+      paint..style = PaintingStyle.stroke,
+    );
+  }
+
+  void _printBleed(Canvas canvas, Rect dest) {
+    final bleed = Paint()
+      ..color = const Color(0x66FF3B3B)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    final trim = Paint()
+      ..color = const Color(0xAAF7F5EF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final safe = Paint()
+      ..color = const Color(0x883BDBFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawRect(dest.inflate(8), bleed);
+    canvas.drawRect(dest, trim);
+    canvas.drawRect(dest.deflate(dest.shortestSide * 0.04), safe);
   }
 
   void _perspective(Canvas canvas, Rect dest, Offset vanishing) {

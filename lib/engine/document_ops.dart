@@ -114,6 +114,116 @@ class DocumentOps {
     layer.pixels = out;
   }
 
+  static ({int left, int top, int right, int bottom})? contentBounds(KotaLayer layer) {
+    var left = layer.width;
+    var top = layer.height;
+    var right = -1;
+    var bottom = -1;
+    for (var y = 0; y < layer.height; y++) {
+      for (var x = 0; x < layer.width; x++) {
+        if (layer.pixels[(y * layer.width + x) * 4 + 3] == 0) continue;
+        if (x < left) left = x;
+        if (y < top) top = y;
+        if (x > right) right = x;
+        if (y > bottom) bottom = y;
+      }
+    }
+    if (right < left || bottom < top) return null;
+    return (left: left, top: top, right: right, bottom: bottom);
+  }
+
+  static void translateLayer(KotaLayer layer, int dx, int dy) {
+    if (dx == 0 && dy == 0) return;
+    final src = Uint8List.fromList(layer.pixels);
+    layer.pixels.fillRange(0, layer.pixels.length, 0);
+    for (var y = 0; y < layer.height; y++) {
+      for (var x = 0; x < layer.width; x++) {
+        final nx = x + dx;
+        final ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= layer.width || ny >= layer.height) continue;
+        final si = (y * layer.width + x) * 4;
+        final di = (ny * layer.width + nx) * 4;
+        layer.pixels[di] = src[si];
+        layer.pixels[di + 1] = src[si + 1];
+        layer.pixels[di + 2] = src[si + 2];
+        layer.pixels[di + 3] = src[si + 3];
+      }
+    }
+  }
+
+  static void alignLayer(KotaLayer layer, {required String edge}) {
+    final bounds = contentBounds(layer);
+    if (bounds == null) return;
+    final contentW = bounds.right - bounds.left + 1;
+    final contentH = bounds.bottom - bounds.top + 1;
+    var dx = 0;
+    var dy = 0;
+    switch (edge) {
+      case 'left':
+        dx = -bounds.left;
+        break;
+      case 'right':
+        dx = layer.width - 1 - bounds.right;
+        break;
+      case 'hcenter':
+        dx = ((layer.width - contentW) / 2).round() - bounds.left;
+        break;
+      case 'top':
+        dy = -bounds.top;
+        break;
+      case 'bottom':
+        dy = layer.height - 1 - bounds.bottom;
+        break;
+      case 'vcenter':
+        dy = ((layer.height - contentH) / 2).round() - bounds.top;
+        break;
+      case 'center':
+        dx = ((layer.width - contentW) / 2).round() - bounds.left;
+        dy = ((layer.height - contentH) / 2).round() - bounds.top;
+        break;
+    }
+    translateLayer(layer, dx, dy);
+  }
+
+  static void fitLayerContent(
+    KotaLayer layer, {
+    required bool fillFrame,
+    required bool proportional,
+  }) {
+    final bounds = contentBounds(layer);
+    if (bounds == null) return;
+    final contentW = (bounds.right - bounds.left + 1).clamp(1, layer.width);
+    final contentH = (bounds.bottom - bounds.top + 1).clamp(1, layer.height);
+    late double scaleX;
+    late double scaleY;
+    if (proportional) {
+      final sx = layer.width / contentW;
+      final sy = layer.height / contentH;
+      final scale = fillFrame ? (sx > sy ? sx : sy) : (sx < sy ? sx : sy);
+      scaleX = scale;
+      scaleY = scale;
+    } else {
+      scaleX = layer.width / contentW;
+      scaleY = layer.height / contentH;
+    }
+    final src = Uint8List.fromList(layer.pixels);
+    layer.pixels.fillRange(0, layer.pixels.length, 0);
+    final destW = contentW * scaleX;
+    final destH = contentH * scaleY;
+    final ox = ((layer.width - destW) / 2);
+    final oy = ((layer.height - destH) / 2);
+    for (var y = 0; y < layer.height; y++) {
+      for (var x = 0; x < layer.width; x++) {
+        final sx = bounds.left + (x - ox) / scaleX;
+        final sy = bounds.top + (y - oy) / scaleY;
+        if (sx < bounds.left || sy < bounds.top || sx > bounds.right || sy > bounds.bottom) {
+          continue;
+        }
+        _sample(src, layer.pixels, layer.width, layer.height, x, y, sx, sy);
+      }
+    }
+  }
+
   static void resetTransform(KotaLayer layer) {
     if (layer.transformOrigin != null) {
       layer.pixels = Uint8List.fromList(layer.transformOrigin!);
