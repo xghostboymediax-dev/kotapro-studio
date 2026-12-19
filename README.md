@@ -77,7 +77,9 @@ The same rule applies here: do not duplicate or share the software.
 - **Simple** mode keeps the canvas clean and the tools large.
 - **Studio** mode shows layers, brushes, and extra panels.
 - **Photo** mode is for adjusting pictures.
-- Save your work as a `.kota` project, or export PNG, JPG, or GIF.
+- Open or import `.kdp`, `.psd`, `.ora`, legacy `.kota` / `.kota.json`, and photos (PNG, JPEG, WebP, TIFF, BMP, GIF, TGA, ICO).
+- Save layered work as a `.kdp` KotaPro Document. `.kdp` is a Photoshop-compatible PSD, so the same file opens as a layered document in Adobe Photoshop.
+- Export `.kdp`, `.psd`, PNG, JPEG, WebP, TIFF, BMP, or GIF.
 
 ## For developers
 
@@ -89,3 +91,5 @@ flutter test
 ```
 
 Windows builds need a Windows machine. Mac builds need a Mac. The GitHub workflow is `.github/workflows/build.yml`. Origin/Depot builds for Mac and Android are in `.depot/workflows/build.yml`.
+
+`.kdp` files start with the Photoshop `8BPS` header and store KotaPro metadata in image resource `4010`. Legacy `.kota` projects still open.

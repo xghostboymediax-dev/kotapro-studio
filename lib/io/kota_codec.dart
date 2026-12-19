@@ -63,7 +63,35 @@ class KotaCodec {
     return ZipEncoder().encodeBytes(archive);
   }
 
+  static bool looksLikeKota(Uint8List bytes) {
+    if (bytes.length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4B) {
+      try {
+        final archive = ZipDecoder().decodeBytes(bytes);
+        final manifestFile = archive.findFile('manifest.json');
+        if (manifestFile == null) {
+          return false;
+        }
+        final manifest = jsonDecode(utf8.decode(manifestFile.content)) as Map<String, dynamic>;
+        return manifest['magic'] == magic;
+      } catch (_) {
+        return false;
+      }
+    }
+    if (bytes.isNotEmpty && bytes[0] == 0x7B) {
+      try {
+        final manifest = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+        return manifest['magic'] == magic;
+      } catch (_) {
+        return false;
+      }
+    }
+    return false;
+  }
+
   static KotaDocument decode(Uint8List bytes) {
+    if (bytes.isNotEmpty && bytes[0] == 0x7B) {
+      return decodeJson(bytes);
+    }
     final archive = ZipDecoder().decodeBytes(bytes);
     final manifestFile = archive.findFile('manifest.json');
     if (manifestFile == null) {
@@ -148,6 +176,72 @@ class KotaCodec {
       doc.embeddedPhoto = Uint8List.fromList(photoFile.content);
     }
     return doc;
+  }
+
+  static KotaDocument decodeJson(Uint8List bytes) {
+    final manifest = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    if (manifest['magic'] != magic) {
+      throw const FormatException('Not a .kota.json project');
+    }
+    final width = manifest['width'] as int;
+    final height = manifest['height'] as int;
+    final layers = <KotaLayer>[];
+    for (final raw in (manifest['layers'] as List).cast<dynamic>()) {
+      final json = Map<String, Object?>.from(raw as Map);
+      Uint8List pixels = Uint8List(width * height * 4);
+      final png = json['png'] as String?;
+      if (png != null) {
+        final decoded = img.decodePng(base64Decode(png));
+        if (decoded != null) {
+          pixels = ImageCodec.rgbaFromImage(decoded);
+        }
+      }
+      layers.add(KotaLayer.fromJson(
+        json,
+        width: width,
+        height: height,
+        pixels: pixels,
+      ));
+    }
+    if (layers.isEmpty) {
+      throw const FormatException('JSON Kota project has no layers');
+    }
+    final doc = KotaDocument(
+      width: width,
+      height: height,
+      layers: layers,
+      fps: manifest['fps'] as int? ?? 12,
+      currentFrame: manifest['currentFrame'] as int? ?? 0,
+      photo: PhotoSettings.fromJson(
+        Map<String, Object?>.from(manifest['photo'] as Map? ?? const {}),
+      ),
+      name: manifest['name'] as String? ?? 'Untitled',
+    );
+    doc.activeLayerIndex = manifest['activeLayer'] as int? ?? 0;
+    return doc;
+  }
+
+  static Uint8List encodeJson(KotaDocument doc) {
+    final manifest = <String, Object?>{
+      'magic': magic,
+      'version': version,
+      'name': doc.name,
+      'width': doc.width,
+      'height': doc.height,
+      'fps': doc.fps,
+      'currentFrame': doc.currentFrame,
+      'activeLayer': doc.activeLayerIndex,
+      'photo': doc.photo.toJson(),
+      'layers': doc.layers
+          .map(
+            (l) => <String, Object?>{
+              ...l.toJson(),
+              'png': base64Encode(ImageCodec.encodePng(l.pixels, doc.width, doc.height)),
+            },
+          )
+          .toList(),
+    };
+    return Uint8List.fromList(utf8.encode(jsonEncode(manifest)));
   }
 
   static Uint8List _encodeMask(Uint8List mask, int width, int height) {

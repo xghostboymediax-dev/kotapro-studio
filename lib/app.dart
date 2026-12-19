@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'core/prefs/app_prefs.dart';
@@ -8,11 +11,12 @@ import 'ui/home_screen.dart';
 import 'ui/launch_gate.dart';
 
 class KotaApp extends StatefulWidget {
-  const KotaApp({super.key, this.prefs, this.files, this.showLaunchGate});
+  const KotaApp({super.key, this.prefs, this.files, this.showLaunchGate, this.initialFile});
 
   final AppPrefs? prefs;
   final FileGateway? files;
   final bool? showLaunchGate;
+  final String? initialFile;
 
   @override
   State<KotaApp> createState() => _KotaAppState();
@@ -36,6 +40,35 @@ class _KotaAppState extends State<KotaApp> {
       _prefs = prefs;
       _controller = controller;
     });
+    await _openInitialFile(controller);
+  }
+
+  Future<void> _openInitialFile(EditorController controller) async {
+    var path = widget.initialFile;
+    path ??= await _pendingNativeFile();
+    if (path == null || path.isEmpty) {
+      return;
+    }
+    try {
+      final file = File(path);
+      if (await file.exists()) {
+        await controller.openBytes(await file.readAsBytes(), filename: path);
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> _pendingNativeFile() async {
+    if (const bool.fromEnvironment('FLUTTER_TEST')) {
+      return null;
+    }
+    try {
+      const channel = MethodChannel('kotapro/open');
+      return await channel
+          .invokeMethod<String>('takePending')
+          .timeout(const Duration(milliseconds: 400), onTimeout: () => null);
+    } catch (_) {
+      return null;
+    }
   }
 
   void _onPrefs() {

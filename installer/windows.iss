@@ -38,6 +38,7 @@ VersionInfoCompany=KotaPro
 MinVersion=10.0
 CloseApplications=yes
 RestartIfNeededByRun=no
+ChangesAssociations=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -53,8 +54,10 @@ FinishedHeadingLabel=KotaPro Studio is ready
 FinishedLabel=Setup has installed KotaPro Studio. Click Finish to close this wizard.
 
 [Tasks]
-Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checked
-Name: "startmenu"; Description: "Create a Start menu shortcut"; GroupDescription: "Additional shortcuts:"; Flags: checked
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
+Name: "startmenu"; Description: "Create a Start menu shortcut"; GroupDescription: "Additional shortcuts:"
+Name: "assoc_kdp"; Description: "Associate .kdp KotaPro documents"; GroupDescription: "File associations:"
+Name: "assoc_psd"; Description: "Add KotaPro Studio to Open with for .psd files"; GroupDescription: "File associations:"
 
 [Files]
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -64,6 +67,19 @@ Source: "..\assets\legal\eula.txt"; DestDir: "{app}"; DestName: "EULA.txt"; Flag
 Name: "{group}\KotaPro Studio"; Filename: "{app}\{#MyAppExeName}"; Tasks: startmenu
 Name: "{group}\Uninstall KotaPro Studio"; Filename: "{uninstallexe}"; Tasks: startmenu
 Name: "{autodesktop}\KotaPro Studio"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.kdp"; ValueType: string; ValueName: ""; ValueData: "KotaPro.Document"; Flags: uninsdeletevalue; Tasks: assoc_kdp
+Root: HKA; Subkey: "Software\Classes\.kdp"; ValueType: string; ValueName: "Content Type"; ValueData: "image/x-kotapro-document"; Flags: uninsdeletevalue; Tasks: assoc_kdp
+Root: HKA; Subkey: "Software\Classes\KotaPro.Document"; ValueType: string; ValueName: ""; ValueData: "KotaPro Document"; Flags: uninsdeletekey; Tasks: assoc_kdp
+Root: HKA; Subkey: "Software\Classes\KotaPro.Document\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: assoc_kdp
+Root: HKA; Subkey: "Software\Classes\KotaPro.Document\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: assoc_kdp
+Root: HKA; Subkey: "Software\Classes\.psd\OpenWithProgids"; ValueType: string; ValueName: "KotaPro.Psd"; ValueData: ""; Flags: uninsdeletevalue; Tasks: assoc_psd
+Root: HKA; Subkey: "Software\Classes\KotaPro.Psd"; ValueType: string; ValueName: ""; ValueData: "Photoshop Document"; Flags: uninsdeletekey; Tasks: assoc_psd
+Root: HKA; Subkey: "Software\Classes\KotaPro.Psd\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: assoc_psd
+Root: HKA; Subkey: "Software\Classes\KotaPro.Psd\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: assoc_psd
+Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".kdp"; ValueData: ""; Tasks: assoc_kdp
+Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".psd"; ValueData: ""; Tasks: assoc_psd
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Open KotaPro Studio"; Flags: nowait postinstall skipifsilent

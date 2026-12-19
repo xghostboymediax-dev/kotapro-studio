@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/brand.dart';
 import '../core/kp_limits.dart';
 import '../core/prefs/app_prefs.dart';
+import '../io/image_codec.dart';
 import '../models/tools.dart';
 import '../state/editor_controller.dart';
 import 'panels/animation_panel.dart';
@@ -13,6 +14,7 @@ import 'panels/photo_panel.dart';
 import 'panels/preferences_panel.dart';
 import 'panels/reference_3d.dart';
 import 'panels/styles_panel.dart';
+import 'widgets/file_drop_region.dart';
 import 'widgets/kota_canvas.dart';
 import 'widgets/tool_rail.dart';
 
@@ -151,25 +153,22 @@ class _EditorScreenState extends State<EditorScreen> {
                 onSelected: (v) {
                   switch (v) {
                     case 'save':
-                      c.saveKota();
+                      c.saveProject();
+                      break;
+                    case 'saveas':
+                      c.saveProjectAs();
                       break;
                     case 'open':
-                      c.openKota();
+                      c.openProject();
                       break;
-                    case 'png':
-                      c.exportPng();
-                      break;
-                    case 'jpg':
-                      c.exportJpg();
-                      break;
-                    case 'gif':
-                      c.exportGif();
+                    case 'export':
+                      _exportDialog();
                       break;
                     case 'new':
                       _newCanvas();
                       break;
                     case 'import':
-                      c.importImage();
+                      c.importFile();
                       break;
                     case 'reference':
                       c.importReference();
@@ -188,16 +187,15 @@ class _EditorScreenState extends State<EditorScreen> {
                 },
                 itemBuilder: (context) => const [
                   PopupMenuItem(value: 'new', child: Text('New canvas')),
-                  PopupMenuItem(value: 'open', child: Text('Open .kota')),
-                  PopupMenuItem(value: 'save', child: Text('Save .kota')),
-                  PopupMenuItem(value: 'import', child: Text('Import image')),
+                  PopupMenuItem(value: 'open', child: Text('Open / Import…')),
+                  PopupMenuItem(value: 'import', child: Text('Import onto canvas…')),
+                  PopupMenuItem(value: 'save', child: Text('Save .kdp')),
+                  PopupMenuItem(value: 'saveas', child: Text('Save As .kdp…')),
+                  PopupMenuItem(value: 'export', child: Text('Export…')),
                   PopupMenuItem(value: 'reference', child: Text('Reference image')),
                   PopupMenuItem(value: 'texture', child: Text('Photo-to-texture brush')),
                   PopupMenuItem(value: '3d', child: Text('3D reference')),
                   PopupMenuItem(value: 'timeline', child: Text('Animation timeline')),
-                  PopupMenuItem(value: 'png', child: Text('Export PNG')),
-                  PopupMenuItem(value: 'jpg', child: Text('Export JPG')),
-                  PopupMenuItem(value: 'gif', child: Text('Export GIF')),
                 ],
               ),
               IconButton(
@@ -217,7 +215,10 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
           body: MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(c.prefs.uiScale)),
-            child: body,
+            child: FileDropRegion(
+              onDrop: (bytes, name) => c.importBytes(bytes, filename: name),
+              child: body,
+            ),
           ),
           bottomNavigationBar: simple
               ? BottomAppBar(
@@ -275,7 +276,7 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   Future<void> _textureDialog() async {
-    final bytes = await c.files.pickBytes(extensions: const ['png', 'jpg', 'jpeg']);
+    final bytes = await c.files.pickBytes(extensions: ImageCodec.importExtensions);
     if (bytes == null) return;
     final stamp = c.textureFromBytes(bytes);
     if (stamp == null) return;
@@ -293,6 +294,51 @@ class _EditorScreenState extends State<EditorScreen> {
     );
     if (use == true) {
       c.applyTexture(stamp);
+    }
+  }
+
+  Future<void> _exportDialog() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Export'),
+        children: [
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'kdp'), child: const Text('KotaPro Document (.kdp)')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'psd'), child: const Text('Photoshop (.psd)')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'png'), child: const Text('PNG')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'jpg'), child: const Text('JPEG')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'webp'), child: const Text('WebP')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'tiff'), child: const Text('TIFF')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'bmp'), child: const Text('BMP')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, 'gif'), child: const Text('GIF (single or animated)')),
+        ],
+      ),
+    );
+    switch (choice) {
+      case 'kdp':
+        await c.saveProjectAs();
+        break;
+      case 'psd':
+        await c.exportPsd();
+        break;
+      case 'png':
+        await c.exportRaster(RasterExportFormat.png);
+        break;
+      case 'jpg':
+        await c.exportRaster(RasterExportFormat.jpg);
+        break;
+      case 'webp':
+        await c.exportRaster(RasterExportFormat.webp);
+        break;
+      case 'tiff':
+        await c.exportRaster(RasterExportFormat.tiff);
+        break;
+      case 'bmp':
+        await c.exportRaster(RasterExportFormat.bmp);
+        break;
+      case 'gif':
+        await c.exportRaster(RasterExportFormat.gif);
+        break;
     }
   }
 }
