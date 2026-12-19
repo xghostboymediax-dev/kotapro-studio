@@ -20,13 +20,19 @@ subprojects {
 }
 
 // Keep plugin modules on the same compileSdk as the app so AAR metadata checks pass.
-subprojects {
-    afterEvaluate {
-        extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.let { library ->
-            if ((library.compileSdk ?: 0) < 36) {
-                library.compileSdk = 36
-            }
+fun Project.bumpLibraryCompileSdk() {
+    extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.let { library ->
+        if ((library.compileSdk ?: 0) < 36) {
+            library.compileSdk = 36
         }
+    }
+}
+
+subprojects {
+    if (state.executed) {
+        bumpLibraryCompileSdk()
+    } else {
+        afterEvaluate { bumpLibraryCompileSdk() }
     }
 }
 
