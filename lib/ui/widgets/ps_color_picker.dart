@@ -261,9 +261,11 @@ class HsvSquare extends StatelessWidget {
         return GestureDetector(
           onPanDown: (d) => _update(d.localPosition, size),
           onPanUpdate: (d) => _update(d.localPosition, size),
-          child: CustomPaint(
-            painter: _HsvSquarePainter(hsv),
-            child: const SizedBox.expand(),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _HsvSquarePainter(hsv),
+              child: const SizedBox.expand(),
+            ),
           ),
         );
       },
@@ -294,9 +296,11 @@ class HueSlider extends StatelessWidget {
         return GestureDetector(
           onPanDown: (d) => _update(d.localPosition, size),
           onPanUpdate: (d) => _update(d.localPosition, size),
-          child: CustomPaint(
-            painter: _HuePainter(vertical: vertical),
-            child: SizedBox(width: vertical ? 14 : double.infinity, height: vertical ? double.infinity : 14),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _HuePainter(vertical: vertical),
+              child: SizedBox(width: vertical ? 14 : double.infinity, height: vertical ? double.infinity : 14),
+            ),
           ),
         );
       },

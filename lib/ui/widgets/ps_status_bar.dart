@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ppi.dart';
 import '../../state/editor_controller.dart';
 import 'ps_chrome.dart';
 
@@ -27,7 +28,7 @@ class PsStatusBar extends StatelessWidget {
             ),
             const SizedBox(width: 12),
             Text(
-              'Doc: ${controller.document.width}×${controller.document.height} • RGB/8',
+              'Doc: ${PpiMath.documentSummary(controller.document.width, controller.document.height, controller.document.ppi)} • RGB/8',
               style: TextStyle(fontSize: 11, color: PsChrome.muted(dark)),
             ),
             const SizedBox(width: 12),

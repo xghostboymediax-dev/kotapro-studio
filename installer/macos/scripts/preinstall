@@ -1,0 +1,17 @@
+#!/bin/bash
+# Clean-replace upgrade: stop KotaPro Studio and remove the previous app bundle
+# before the new payload is installed. User documents are never touched.
+set -euo pipefail
+
+osascript -e 'tell application "KotaPro Studio" to quit' >/dev/null 2>&1 || true
+pkill -x "KotaPro Studio" >/dev/null 2>&1 || true
+pkill -f "/Applications/KotaPro Studio.app" >/dev/null 2>&1 || true
+pkill -x "kotapro" >/dev/null 2>&1 || true
+
+rm -rf "/Applications/KotaPro Studio.app" || true
+rm -rf "/Applications/kotapro.app" || true
+rm -rf "/Applications/KotaProStudio.app" || true
+rm -rf "${HOME}/Applications/KotaPro Studio.app" || true
+rm -rf "${HOME}/Applications/kotapro.app" || true
+
+exit 0

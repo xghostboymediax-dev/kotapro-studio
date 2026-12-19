@@ -60,14 +60,14 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
     if (match != null) {
       match.enabled = true;
     }
-    unawaited(c.refreshDisplay());
+    unawaited(c.refreshDisplay(chrome: false));
   }
 
   LayerStyle get current => styles.firstWhere((s) => s.kind == selected, orElse: () => styles.first);
 
   void _restore() {
     c.document.activeLayer.styles = widget.snapshot.map((s) => s.copy()).toList();
-    unawaited(c.refreshDisplay());
+    unawaited(c.refreshDisplay(chrome: false));
   }
 
   @override
@@ -108,7 +108,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
                             value: style.enabled,
                             onChanged: (v) {
                               style.enabled = v ?? false;
-                              unawaited(c.refreshDisplay());
+                              unawaited(c.refreshDisplay(chrome: false));
                               setState(() {});
                             },
                           ),
@@ -118,7 +118,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
                             setState(() => selected = style.kind);
                             if (!style.enabled) {
                               style.enabled = true;
-                              unawaited(c.refreshDisplay());
+                              unawaited(c.refreshDisplay(chrome: false));
                             }
                           },
                         );
@@ -138,7 +138,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
                     onPressed: () {
                       current.resetToDefault();
                       current.enabled = true;
-                      unawaited(c.refreshDisplay());
+                      unawaited(c.refreshDisplay(chrome: false));
                       setState(() {});
                     },
                     child: const Text('Reset to Default'),
@@ -217,7 +217,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             onChanged: (v) {
               if (v == null) return;
               style.bevelStyle = v;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -228,7 +228,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             value: style.bevelDirection == BevelDirection.up,
             onChanged: (v) {
               style.bevelDirection = v ? BevelDirection.up : BevelDirection.down;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -248,7 +248,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
               return InkWell(
                 onTap: () {
                   style.textureId = id;
-                  unawaited(c.refreshDisplay());
+                  unawaited(c.refreshDisplay(chrome: false));
                   setState(() {});
                 },
                 child: Container(
@@ -283,7 +283,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
               if (bytes == null) return;
               style.customTextureBytes = bytes;
               style.textureId = TextureLibraryId.custom;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
             icon: const Icon(Icons.image),
@@ -297,7 +297,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             value: style.invertTexture,
             onChanged: (v) {
               style.invertTexture = v;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -315,7 +315,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
                 style.color = v.colors.$1;
                 style.colorB = v.colors.$2;
               }
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -328,7 +328,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             onChanged: (v) {
               if (v == null) return;
               style.gradientStyle = v;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -340,7 +340,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             value: style.reverseGradient,
             onChanged: (v) {
               style.reverseGradient = v;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -356,7 +356,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             onChanged: (v) {
               if (v == null) return;
               style.patternId = v;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -372,7 +372,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             onChanged: (v) {
               if (v == null) return;
               style.strokePosition = v;
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -389,7 +389,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
       onChanged: (v) {
         if (v == null) return;
         style.blendMode = v;
-        unawaited(c.refreshDisplay());
+        unawaited(c.refreshDisplay(chrome: false));
         setState(() {});
       },
     );
@@ -406,7 +406,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
             max: max,
             onChanged: (v) {
               set(v);
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
           ),
@@ -440,7 +440,7 @@ class _LayerStyleDialogState extends State<LayerStyleDialog> {
               );
               if (next == null) return;
               set(next);
-              unawaited(c.refreshDisplay());
+              unawaited(c.refreshDisplay(chrome: false));
               setState(() {});
             },
             child: Container(

@@ -36,9 +36,13 @@ UninstallDisplayName=KotaPro Studio
 VersionInfoProductName=KotaPro Studio
 VersionInfoCompany=KotaPro
 MinVersion=10.0
-CloseApplications=yes
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
+CloseApplications=force
+RestartApplications=no
 RestartIfNeededByRun=no
 ChangesAssociations=yes
+DirExistsWarning=no
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -58,6 +62,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "startmenu"; Description: "Create a Start menu shortcut"; GroupDescription: "Additional shortcuts:"
 Name: "assoc_kdp"; Description: "Associate .kdp KotaPro documents"; GroupDescription: "File associations:"
 Name: "assoc_psd"; Description: "Add KotaPro Studio to Open with for .psd files"; GroupDescription: "File associations:"
+
+[InstallDelete]
+; Wipe previous program binaries/assets in the install folder only.
+; User documents, .kdp/.psd projects, and the Documents folder are never touched.
+Type: filesandordirs; Name: "{app}\*"
 
 [Files]
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -83,3 +92,29 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Open KotaPro Studio"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure WipeLegacyInstallDir(const Dir: String);
+begin
+  if (Dir <> '') and DirExists(Dir) and (CompareText(Dir, ExpandConstant('{app}')) <> 0) then
+  begin
+    DelTree(Dir, True, True, True);
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssInstall then
+  begin
+    { Close any leftover process, then wipe old program files in {app} only. }
+    WipeLegacyInstallDir(ExpandConstant('{localappdata}\Programs\KotaPro Studio'));
+    WipeLegacyInstallDir(ExpandConstant('{localappdata}\KotaPro Studio'));
+    if DirExists(ExpandConstant('{app}')) then
+    begin
+      DelTree(ExpandConstant('{app}\*'), True, True, True);
+    end;
+    DeleteFile(ExpandConstant('{autodesktop}\KotaPro Studio.lnk'));
+    DeleteFile(ExpandConstant('{group}\KotaPro Studio.lnk'));
+    DeleteFile(ExpandConstant('{group}\Uninstall KotaPro Studio.lnk'));
+  end;
+end;

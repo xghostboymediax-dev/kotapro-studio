@@ -21,6 +21,7 @@ import 'widgets/kota_canvas.dart';
 import 'widgets/ps_document_tabs.dart';
 import 'widgets/ps_menu_bar.dart';
 import 'widgets/ps_options_bar.dart';
+import 'widgets/ps_rulers.dart';
 import 'widgets/ps_status_bar.dart';
 import 'widgets/tool_rail.dart';
 
@@ -39,7 +40,6 @@ class _EditorScreenState extends State<EditorScreen> {
   @override
   void initState() {
     super.initState();
-    c.addListener(_onChange);
     c.refreshDisplay();
     if (kIsWeb) {
       unawaited(BrowserContextMenu.disableContextMenu());
@@ -51,20 +51,22 @@ class _EditorScreenState extends State<EditorScreen> {
     if (kIsWeb) {
       unawaited(BrowserContextMenu.enableContextMenu());
     }
-    c.removeListener(_onChange);
     super.dispose();
-  }
-
-  void _onChange() {
-    if (mounted) setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => _buildWorkspace(context),
+    );
+  }
+
+  Widget _buildWorkspace(BuildContext context) {
     final simple = c.workspace == WorkspaceMode.simple;
     final photo = c.workspace == WorkspaceMode.photo;
     final studio = c.workspace == WorkspaceMode.studio;
-    final rail = ToolRail(controller: c, simple: simple);
+    final rail = RepaintBoundary(child: ToolRail(controller: c, simple: simple));
     final canvas = Stack(
       children: [
         KotaCanvas(controller: c),
@@ -83,10 +85,37 @@ class _EditorScreenState extends State<EditorScreen> {
       ],
     );
 
+    final canvasBody = c.showRulers
+        ? Column(
+            children: [
+              Row(
+                children: [
+                  PsRulerCorner(controller: c),
+                  Expanded(child: PsHorizontalRuler(controller: c)),
+                ],
+              ),
+              Expanded(
+                child: Row(
+                  children: [
+                    PsVerticalRuler(controller: c),
+                    Expanded(child: canvas),
+                  ],
+                ),
+              ),
+            ],
+          )
+        : canvas;
+
     final canvasColumn = Column(
       children: [
-        if (studio) PsDocumentTabs(controller: c, onNewTab: () => _newTab(context)),
-        Expanded(child: canvas),
+        if (studio)
+          RepaintBoundary(
+            child: ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[c, c.viewListenable]),
+              builder: (context, _) => PsDocumentTabs(controller: c, onNewTab: () => _newTab(context)),
+            ),
+          ),
+        Expanded(child: canvasBody),
         if (studio && c.showTimeline) SizedBox(height: 180, child: AnimationPanel(controller: c)),
       ],
     );
@@ -111,7 +140,12 @@ class _EditorScreenState extends State<EditorScreen> {
                 children: [
                   if (c.prefs.toolbarSide == ToolbarSide.left) rail,
                   Expanded(child: canvasColumn),
-                  PsStudioDock(controller: c),
+                  RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge(<Listenable>[c, c.layerUiListenable]),
+                      builder: (context, _) => PsStudioDock(controller: c),
+                    ),
+                  ),
                   if (c.prefs.toolbarSide == ToolbarSide.right) rail,
                 ],
               );
@@ -138,20 +172,30 @@ class _EditorScreenState extends State<EditorScreen> {
         const SingleActivator(LogicalKeyboardKey.keyT): () => c.setTool(KotaTool.text),
         const SingleActivator(LogicalKeyboardKey.keyD): c.resetDefaultColors,
         const SingleActivator(LogicalKeyboardKey.keyX): c.swapColors,
+        const SingleActivator(LogicalKeyboardKey.keyR, control: true): c.toggleRulers,
+        const SingleActivator(LogicalKeyboardKey.keyR, meta: true): c.toggleRulers,
       },
       child: Focus(
         autofocus: true,
         child: Scaffold(
           body: Column(
             children: [
-              PsMenuBar(
-                controller: c,
-                onToggleTimeline: () {
-                  c.showTimeline = !c.showTimeline;
-                  c.touch();
-                },
+              RepaintBoundary(
+                child: PsMenuBar(
+                  controller: c,
+                  onToggleTimeline: () {
+                    c.showTimeline = !c.showTimeline;
+                    c.touch();
+                  },
+                ),
               ),
-              if (studio) PsOptionsBar(controller: c),
+              if (studio)
+                RepaintBoundary(
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge(<Listenable>[c, c.brushListenable, c.colorListenable]),
+                    builder: (context, _) => PsOptionsBar(controller: c),
+                  ),
+                ),
               Expanded(
                 child: MediaQuery(
                   data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(c.prefs.uiScale)),
@@ -161,7 +205,13 @@ class _EditorScreenState extends State<EditorScreen> {
                   ),
                 ),
               ),
-              if (studio) PsStatusBar(controller: c),
+              if (studio)
+                RepaintBoundary(
+                  child: ListenableBuilder(
+                    listenable: Listenable.merge(<Listenable>[c, c.viewListenable]),
+                    builder: (context, _) => PsStatusBar(controller: c),
+                  ),
+                ),
             ],
           ),
           bottomNavigationBar: simple
@@ -224,6 +274,7 @@ class _EditorScreenState extends State<EditorScreen> {
       width: result.width,
       height: result.height,
       dpi: result.dpi,
+      ppi: result.dpi,
       background: result.background,
       name: result.name,
     );

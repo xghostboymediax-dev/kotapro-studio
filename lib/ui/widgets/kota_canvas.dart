@@ -1,6 +1,5 @@
-import 'dart:ui' as ui;
-
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +8,51 @@ import '../../models/brush_preset.dart';
 import '../../models/tools.dart';
 import '../../state/editor_controller.dart';
 import 'ps_context_menu.dart';
+
+class CanvasViewTransform {
+  const CanvasViewTransform({
+    required this.fit,
+    required this.scale,
+    required this.pan,
+    required this.origin,
+    required this.dest,
+  });
+
+  final double fit;
+  final double scale;
+  final Offset pan;
+  final Offset origin;
+  final Rect dest;
+
+  static CanvasViewTransform of({
+    required Size size,
+    required int docW,
+    required int docH,
+    required double scale,
+    required Offset pan,
+  }) {
+    final width = docW.toDouble();
+    final height = docH.toDouble();
+    final fit = (size.width / width < size.height / height) ? size.width / width : size.height / height;
+    final drawW = width * fit * scale;
+    final drawH = height * fit * scale;
+    final origin = Offset((size.width - drawW) / 2 + pan.dx, (size.height - drawH) / 2 + pan.dy);
+    return CanvasViewTransform(
+      fit: fit,
+      scale: scale,
+      pan: pan,
+      origin: origin,
+      dest: Rect.fromLTWH(origin.dx, origin.dy, drawW, drawH),
+    );
+  }
+
+  Offset toDoc(Offset local, int docW, int docH) {
+    return Offset(
+      ((local.dx - origin.dx) / (fit * scale)).clamp(0, docW - 1),
+      ((local.dy - origin.dy) / (fit * scale)).clamp(0, docH - 1),
+    );
+  }
+}
 
 class KotaCanvas extends StatefulWidget {
   const KotaCanvas({super.key, required this.controller});
@@ -21,89 +65,171 @@ class KotaCanvas extends StatefulWidget {
 
 class _KotaCanvasState extends State<KotaCanvas> {
   EditorController get c => widget.controller;
-  double get _scale => c.viewScale;
-  Offset get _pan => c.viewPan;
   bool _panning = false;
-
-  Offset _toDoc(Offset local, Size size) {
-    final docW = c.document.width.toDouble();
-    final docH = c.document.height.toDouble();
-    final fit = (size.width / docW < size.height / docH) ? size.width / docW : size.height / docH;
-    final drawW = docW * fit * _scale;
-    final drawH = docH * fit * _scale;
-    final origin = Offset((size.width - drawW) / 2 + _pan.dx, (size.height - drawH) / 2 + _pan.dy);
-    return Offset(
-      ((local.dx - origin.dx) / (fit * _scale)).clamp(0, docW - 1),
-      ((local.dy - origin.dy) / (fit * _scale)).clamp(0, docH - 1),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);
-        return Listener(
-          onPointerDown: (e) {
-            if (e.buttons == kSecondaryMouseButton) {
-              return;
+        if (c.canvasViewSize != size) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (c.canvasViewSize != size) {
+              c.canvasViewSize = size;
+              c.notifyView();
             }
-            if (c.tool == KotaTool.hand) {
-              _panning = true;
-              return;
-            }
-            if (c.tool == KotaTool.zoom) {
-              c.zoomIn();
-              return;
-            }
-            final p = _toDoc(e.localPosition, size);
-            final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
-            c.beginStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
+          });
+        }
+        return MouseRegion(
+          onHover: (e) {
+            final t = CanvasViewTransform.of(
+              size: size,
+              docW: c.document.width,
+              docH: c.document.height,
+              scale: c.viewScale,
+              pan: c.viewPan,
+            );
+            c.setHover(local: e.localPosition, doc: t.toDoc(e.localPosition, c.document.width, c.document.height), viewSize: size);
           },
-          onPointerMove: (e) {
-            if (e.buttons == kSecondaryMouseButton) {
-              return;
-            }
-            if (_panning || c.tool == KotaTool.hand) {
-              c.viewPan += e.delta;
-              c.touch();
-              return;
-            }
-            if (c.tool == KotaTool.zoom) {
-              return;
-            }
-            final p = _toDoc(e.localPosition, size);
-            final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
-            c.extendStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
-          },
-          onPointerUp: (e) {
-            if (e.buttons == kSecondaryMouseButton) {
-              return;
-            }
-            if (_panning || c.tool == KotaTool.hand || c.tool == KotaTool.zoom) {
-              _panning = false;
-              return;
-            }
-            c.endStroke();
-          },
-          child: GestureDetector(
-            onSecondaryTapDown: (details) {
-              unawaited(showCanvasContextMenu(
-                context: context,
-                controller: c,
-                globalPosition: details.globalPosition,
-              ));
-            },
-            onScaleUpdate: (details) {
-              if (details.pointerCount >= 2) {
-                c.viewScale = (c.viewScale * details.scale).clamp(0.2, 8);
-                c.viewPan += details.focalPointDelta;
-                c.touch();
+          onExit: (_) => c.clearHover(),
+          child: Listener(
+            onPointerDown: (e) {
+              if (e.buttons == kSecondaryMouseButton) {
+                return;
               }
+              if (c.tool == KotaTool.hand) {
+                _panning = true;
+                return;
+              }
+              if (c.tool == KotaTool.zoom) {
+                c.zoomIn();
+                return;
+              }
+              final t = CanvasViewTransform.of(
+                size: size,
+                docW: c.document.width,
+                docH: c.document.height,
+                scale: c.viewScale,
+                pan: c.viewPan,
+              );
+              final p = t.toDoc(e.localPosition, c.document.width, c.document.height);
+              final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
+              c.beginStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
             },
-            child: CustomPaint(
-              painter: _CanvasPainter(controller: c, scale: _scale, pan: _pan),
-              child: const SizedBox.expand(),
+            onPointerMove: (e) {
+              if (e.buttons == kSecondaryMouseButton) {
+                return;
+              }
+              if (_panning || c.tool == KotaTool.hand) {
+                c.panBy(e.delta);
+                return;
+              }
+              if (c.tool == KotaTool.zoom) {
+                return;
+              }
+              final t = CanvasViewTransform.of(
+                size: size,
+                docW: c.document.width,
+                docH: c.document.height,
+                scale: c.viewScale,
+                pan: c.viewPan,
+              );
+              final p = t.toDoc(e.localPosition, c.document.width, c.document.height);
+              final pressure = (!c.prefs.pressureSensitivity || e.pressure == 0) ? 1.0 : e.pressure;
+              c.extendStroke(StrokePoint(p.dx, p.dy, pressure: pressure, tilt: e.tilt));
+            },
+            onPointerUp: (e) {
+              if (e.buttons == kSecondaryMouseButton) {
+                return;
+              }
+              if (_panning || c.tool == KotaTool.hand || c.tool == KotaTool.zoom) {
+                _panning = false;
+                return;
+              }
+              c.endStroke();
+            },
+            child: GestureDetector(
+              onSecondaryTapDown: (details) {
+                unawaited(showCanvasContextMenu(
+                  context: context,
+                  controller: c,
+                  globalPosition: details.globalPosition,
+                ));
+              },
+              onScaleUpdate: (details) {
+                if (details.pointerCount >= 2) {
+                  c.zoomBy(details.scale, details.focalPointDelta);
+                }
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge(<Listenable>[c.canvasListenable, c.viewListenable]),
+                      builder: (context, _) {
+                        return CustomPaint(
+                          painter: CanvasCompositePainter(
+                            image: c.displayImage,
+                            revision: c.revision,
+                            scale: c.viewScale,
+                            pan: c.viewPan,
+                            docW: c.document.width,
+                            docH: c.document.height,
+                            showGrid: c.showGrid,
+                            showGuides: c.showGuides,
+                            showPrintBleed: c.showPrintBleed,
+                            showPerspective: c.showPerspective,
+                            perspectiveVanishing: c.perspectiveVanishing,
+                            photoSplit: c.workspace.name == 'photo' && c.document.photo.showBeforeAfter
+                                ? c.document.photo.beforeAfter
+                                : null,
+                          ),
+                          child: const SizedBox.expand(),
+                        );
+                      },
+                    ),
+                  ),
+                  RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: c.liveStrokeListenable,
+                      builder: (context, _) {
+                        return CustomPaint(
+                          painter: LiveStrokePainter(
+                            image: c.liveStrokeImage,
+                            scale: c.viewScale,
+                            pan: c.viewPan,
+                            docW: c.document.width,
+                            docH: c.document.height,
+                            token: c.liveStrokeListenable.value,
+                          ),
+                          child: const SizedBox.expand(),
+                        );
+                      },
+                    ),
+                  ),
+                  RepaintBoundary(
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge(<Listenable>[c.hoverListenable, c.brushListenable, c.viewListenable]),
+                      builder: (context, _) {
+                        return CustomPaint(
+                          painter: BrushCursorPainter(
+                            hover: c.hoverLocal,
+                            brushSize: c.brush.size,
+                            tool: c.tool,
+                            scale: c.viewScale,
+                            pan: c.viewPan,
+                            docW: c.document.width,
+                            docH: c.document.height,
+                            token: c.hoverListenable.value,
+                          ),
+                          child: const SizedBox.expand(),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
@@ -112,48 +238,61 @@ class _KotaCanvasState extends State<KotaCanvas> {
   }
 }
 
-class _CanvasPainter extends CustomPainter {
-  _CanvasPainter({required this.controller, required this.scale, required this.pan})
-      : super(repaint: controller);
+class CanvasCompositePainter extends CustomPainter {
+  CanvasCompositePainter({
+    required this.image,
+    required this.revision,
+    required this.scale,
+    required this.pan,
+    required this.docW,
+    required this.docH,
+    required this.showGrid,
+    required this.showGuides,
+    required this.showPrintBleed,
+    required this.showPerspective,
+    required this.perspectiveVanishing,
+    required this.photoSplit,
+  });
 
-  final EditorController controller;
+  final ui.Image? image;
+  final int revision;
   final double scale;
   final Offset pan;
+  final int docW;
+  final int docH;
+  final bool showGrid;
+  final bool showGuides;
+  final bool showPrintBleed;
+  final bool showPerspective;
+  final Offset perspectiveVanishing;
+  final double? photoSplit;
 
   @override
   void paint(Canvas canvas, Size size) {
     final bg = Paint()..color = const Color(0xFF101012);
     canvas.drawRect(Offset.zero & size, bg);
-    final image = controller.displayImage;
-    final docW = controller.document.width.toDouble();
-    final docH = controller.document.height.toDouble();
-    final fit = (size.width / docW < size.height / docH) ? size.width / docW : size.height / docH;
-    final drawW = docW * fit * scale;
-    final drawH = docH * fit * scale;
-    final origin = Offset((size.width - drawW) / 2 + pan.dx, (size.height - drawH) / 2 + pan.dy);
-    final dest = Rect.fromLTWH(origin.dx, origin.dy, drawW, drawH);
-
-    _checker(canvas, dest);
+    final view = CanvasViewTransform.of(size: size, docW: docW, docH: docH, scale: scale, pan: pan);
+    _checker(canvas, view.dest);
     if (image != null) {
-      paintImage(canvas: canvas, rect: dest, image: image, fit: BoxFit.fill, filterQuality: FilterQuality.medium);
+      paintImage(canvas: canvas, rect: view.dest, image: image!, fit: BoxFit.fill, filterQuality: FilterQuality.medium);
     }
-    if (controller.showGrid) {
-      _grid(canvas, dest, controller.document.width, controller.document.height);
+    if (showGrid) {
+      _grid(canvas, view.dest, docW, docH);
     }
-    if (controller.showPerspective) {
-      _perspective(canvas, dest, controller.perspectiveVanishing);
+    if (showPerspective) {
+      _perspective(canvas, view.dest, perspectiveVanishing);
     }
-    if (controller.showGuides) {
-      _guides(canvas, dest);
+    if (showGuides) {
+      _guides(canvas, view.dest);
     }
-    if (controller.showPrintBleed) {
-      _printBleed(canvas, dest);
+    if (showPrintBleed) {
+      _printBleed(canvas, view.dest);
     }
-    if (controller.workspace.name == 'photo' && controller.document.photo.showBeforeAfter) {
-      final split = dest.left + dest.width * controller.document.photo.beforeAfter;
+    if (photoSplit != null) {
+      final split = view.dest.left + view.dest.width * photoSplit!;
       canvas.drawLine(
-        Offset(split, dest.top),
-        Offset(split, dest.bottom),
+        Offset(split, view.dest.top),
+        Offset(split, view.dest.bottom),
         Paint()
           ..color = const Color(0xFFFF603B)
           ..strokeWidth = 2,
@@ -167,10 +306,13 @@ class _CanvasPainter extends CustomPainter {
     final dark = Paint()..color = const Color(0xFF1E1E22);
     canvas.save();
     canvas.clipRect(dest);
+    canvas.drawRect(dest, light);
     for (var y = dest.top; y < dest.bottom; y += cell) {
       for (var x = dest.left; x < dest.right; x += cell) {
         final odd = (((x - dest.left) / cell).floor() + ((y - dest.top) / cell).floor()).isOdd;
-        canvas.drawRect(Rect.fromLTWH(x, y, cell, cell), odd ? dark : light);
+        if (odd) {
+          canvas.drawRect(Rect.fromLTWH(x, y, cell, cell), dark);
+        }
       }
     }
     canvas.restore();
@@ -237,8 +379,110 @@ class _CanvasPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _CanvasPainter oldDelegate) =>
-      oldDelegate.controller.revision != controller.revision ||
+  bool shouldRepaint(covariant CanvasCompositePainter oldDelegate) =>
+      oldDelegate.revision != revision ||
+      oldDelegate.image != image ||
+      oldDelegate.scale != scale ||
+      oldDelegate.pan != pan ||
+      oldDelegate.docW != docW ||
+      oldDelegate.docH != docH ||
+      oldDelegate.showGrid != showGrid ||
+      oldDelegate.showGuides != showGuides ||
+      oldDelegate.showPrintBleed != showPrintBleed ||
+      oldDelegate.showPerspective != showPerspective ||
+      oldDelegate.perspectiveVanishing != perspectiveVanishing ||
+      oldDelegate.photoSplit != photoSplit;
+}
+
+class LiveStrokePainter extends CustomPainter {
+  LiveStrokePainter({
+    required this.image,
+    required this.scale,
+    required this.pan,
+    required this.docW,
+    required this.docH,
+    required this.token,
+  });
+
+  final ui.Image? image;
+  final double scale;
+  final Offset pan;
+  final int docW;
+  final int docH;
+  final int token;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (image == null) {
+      return;
+    }
+    final view = CanvasViewTransform.of(size: size, docW: docW, docH: docH, scale: scale, pan: pan);
+    paintImage(canvas: canvas, rect: view.dest, image: image!, fit: BoxFit.fill, filterQuality: FilterQuality.medium);
+  }
+
+  @override
+  bool shouldRepaint(covariant LiveStrokePainter oldDelegate) =>
+      oldDelegate.token != token ||
+      oldDelegate.image != image ||
+      oldDelegate.scale != scale ||
+      oldDelegate.pan != pan;
+}
+
+class BrushCursorPainter extends CustomPainter {
+  BrushCursorPainter({
+    required this.hover,
+    required this.brushSize,
+    required this.tool,
+    required this.scale,
+    required this.pan,
+    required this.docW,
+    required this.docH,
+    required this.token,
+  });
+
+  final Offset? hover;
+  final double brushSize;
+  final KotaTool tool;
+  final double scale;
+  final Offset pan;
+  final int docW;
+  final int docH;
+  final int token;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final point = hover;
+    if (point == null) {
+      return;
+    }
+    final painting = tool == KotaTool.brush ||
+        tool == KotaTool.pencil ||
+        tool == KotaTool.airbrush ||
+        tool == KotaTool.eraser ||
+        tool == KotaTool.smudge ||
+        tool == KotaTool.blur ||
+        tool == KotaTool.sharpen;
+    if (!painting) {
+      return;
+    }
+    final view = CanvasViewTransform.of(size: size, docW: docW, docH: docH, scale: scale, pan: pan);
+    final radius = (brushSize * 0.5 * view.fit * view.scale).clamp(2.0, 256.0);
+    canvas.drawCircle(
+      point,
+      radius,
+      Paint()
+        ..color = const Color(0xCCF7F5EF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant BrushCursorPainter oldDelegate) =>
+      oldDelegate.token != token ||
+      oldDelegate.hover != hover ||
+      oldDelegate.brushSize != brushSize ||
+      oldDelegate.tool != tool ||
       oldDelegate.scale != scale ||
       oldDelegate.pan != pan;
 }
@@ -253,17 +497,6 @@ class ReferenceWindow extends StatelessWidget {
     if (!controller.showReference || controller.referenceImage == null) {
       return const SizedBox.shrink();
     }
-    ui.Image? image;
-    try {
-      image = ui.decodeImageFromPixelsSync(
-        controller.referenceImage!,
-        controller.referenceWidth,
-        controller.referenceHeight,
-        ui.PixelFormat.rgba8888,
-      );
-    } catch (_) {
-      image = null;
-    }
     return Align(
       alignment: Alignment.topRight,
       child: Container(
@@ -274,7 +507,7 @@ class ReferenceWindow extends StatelessWidget {
           color: const Color(0xFF232325),
           border: Border.all(color: const Color(0xFFFF603B)),
         ),
-        child: RawImage(image: image, fit: BoxFit.contain),
+        child: const Center(child: Text('Reference', style: TextStyle(fontSize: 11))),
       ),
     );
   }

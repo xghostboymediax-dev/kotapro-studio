@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/ppi.dart';
 import '../../engine/filters.dart';
 import '../../io/image_codec.dart';
 import '../../state/editor_controller.dart';
@@ -18,6 +19,40 @@ class NewDocumentResult {
   final int dpi;
   final int background;
   final String name;
+}
+
+Widget _ppiChips(int ppi, ValueChanged<int> onPick) {
+  return Wrap(
+    spacing: 6,
+    children: [
+      for (final preset in PpiMath.presets)
+        ChoiceChip(
+          label: Text('$preset PPI'),
+          selected: ppi == preset,
+          onSelected: (_) => onPick(preset),
+        ),
+    ],
+  );
+}
+
+Widget _unitDropdown(MeasureUnit unit, ValueChanged<MeasureUnit> onChanged) {
+  return DropdownButton<MeasureUnit>(
+    value: unit,
+    isDense: true,
+    items: [
+      for (final item in MeasureUnit.values)
+        DropdownMenuItem(value: item, child: Text(item.shortLabel)),
+    ],
+    onChanged: (next) {
+      if (next != null) onChanged(next);
+    },
+  );
+}
+
+String _measureSummary(int widthPx, int heightPx, int ppi, {int layers = 1}) {
+  return 'Pixel Dimensions: $widthPx × $heightPx px\n'
+      'Print Size: ${PpiMath.formatPhysical(widthPx, heightPx, ppi)} @ $ppi PPI\n'
+      'Uncompressed: ${PpiMath.formatBytes(PpiMath.uncompressedBytes(widthPx, heightPx, layers: layers))}';
 }
 
 Future<NewDocumentResult?> showNewDocumentDialog(BuildContext context, EditorController c) {
@@ -39,24 +74,30 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
   late final TextEditingController name;
   late final TextEditingController width;
   late final TextEditingController height;
-  late final TextEditingController dpi;
+  late final TextEditingController ppiField;
   int background = 0xFFF7F5EF;
+  MeasureUnit unit = MeasureUnit.px;
+  int ppi = PpiMath.defaultPpi;
 
-  static const presets = <(String, int, int)>[
-    ('HD 1920×1080', 1920, 1080),
-    ('Square 2048', 2048, 2048),
-    ('A4 300dpi', 2480, 3508),
-    ('Comic 1600×2400', 1600, 2400),
-    ('Lite 1280×800', 1280, 800),
+  static const presets = <(String, int, int, int)>[
+    ('HD 1920×1080', 1920, 1080, 72),
+    ('Square 2048', 2048, 2048, 72),
+    ('A4 300 PPI', 2480, 3508, 300),
+    ('Comic 1600×2400', 1600, 2400, 72),
+    ('Lite 1280×800', 1280, 800, 72),
   ];
+
+  int get widthPx => PpiMath.toPixels(double.tryParse(width.text) ?? 0, unit, ppi);
+  int get heightPx => PpiMath.toPixels(double.tryParse(height.text) ?? 0, unit, ppi);
 
   @override
   void initState() {
     super.initState();
     name = TextEditingController(text: 'Untitled');
+    ppi = widget.controller.document.ppi;
     width = TextEditingController(text: '${widget.controller.document.width}');
     height = TextEditingController(text: '${widget.controller.document.height}');
-    dpi = TextEditingController(text: '${widget.controller.document.dpi}');
+    ppiField = TextEditingController(text: '$ppi');
   }
 
   @override
@@ -64,8 +105,23 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
     name.dispose();
     width.dispose();
     height.dispose();
-    dpi.dispose();
+    ppiField.dispose();
     super.dispose();
+  }
+
+  void _setUnit(MeasureUnit next) {
+    final w = widthPx;
+    final h = heightPx;
+    unit = next;
+    width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    setState(() {});
+  }
+
+  void _setPpi(int next) {
+    ppi = PpiMath.clampPpi(next);
+    ppiField.text = '$ppi';
+    setState(() {});
   }
 
   @override
@@ -73,7 +129,7 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
     return AlertDialog(
       title: const Text('New Document'),
       content: SizedBox(
-        width: 420,
+        width: 460,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -89,17 +145,34 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
                       (p) => ActionChip(
                         label: Text(p.$1),
                         onPressed: () {
+                          unit = MeasureUnit.px;
                           width.text = '${p.$2}';
                           height.text = '${p.$3}';
-                          setState(() {});
+                          _setPpi(p.$4);
                         },
                       ),
                     )
                     .toList(),
               ),
-              TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number),
-              TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number),
-              TextField(controller: dpi, decoration: const InputDecoration(labelText: 'DPI'), keyboardType: TextInputType.number),
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
+                  const SizedBox(width: 8),
+                  _unitDropdown(unit, _setUnit),
+                ],
+              ),
+              TextField(
+                controller: ppiField,
+                decoration: const InputDecoration(labelText: 'Resolution (Pixels/Inch)'),
+                keyboardType: TextInputType.number,
+                onChanged: (v) => _setPpi(int.tryParse(v) ?? ppi),
+              ),
+              const SizedBox(height: 6),
+              _ppiChips(ppi, _setPpi),
+              const SizedBox(height: 8),
+              Text(_measureSummary(widthPx, heightPx, ppi), style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 8),
               const Text('Background'),
               Wrap(
@@ -122,9 +195,9 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
             Navigator.pop(
               context,
               NewDocumentResult(
-                width: int.tryParse(width.text) ?? 1920,
-                height: int.tryParse(height.text) ?? 1080,
-                dpi: int.tryParse(dpi.text) ?? 72,
+                width: widthPx,
+                height: heightPx,
+                dpi: ppi,
                 background: background,
                 name: name.text.trim().isEmpty ? 'Untitled' : name.text.trim(),
               ),
@@ -146,54 +219,287 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
 }
 
 Future<void> showCanvasSizeDialog(BuildContext context, EditorController c) async {
-  final w = TextEditingController(text: '${c.document.width}');
-  final h = TextEditingController(text: '${c.document.height}');
-  final ok = await showDialog<bool>(
+  final result = await showDialog<({int width, int height})>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => _CanvasSizeDialog(controller: c),
+  );
+  if (result != null) {
+    c.resizeCanvas(result.width, result.height);
+  }
+}
+
+class _CanvasSizeDialog extends StatefulWidget {
+  const _CanvasSizeDialog({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_CanvasSizeDialog> createState() => _CanvasSizeDialogState();
+}
+
+class _CanvasSizeDialogState extends State<_CanvasSizeDialog> {
+  late final TextEditingController width;
+  late final TextEditingController height;
+  MeasureUnit unit = MeasureUnit.px;
+
+  int get ppi => widget.controller.document.ppi;
+  int get widthPx => PpiMath.toPixels(double.tryParse(width.text) ?? 0, unit, ppi);
+  int get heightPx => PpiMath.toPixels(double.tryParse(height.text) ?? 0, unit, ppi);
+
+  @override
+  void initState() {
+    super.initState();
+    width = TextEditingController(text: '${widget.controller.document.width}');
+    height = TextEditingController(text: '${widget.controller.document.height}');
+  }
+
+  @override
+  void dispose() {
+    width.dispose();
+    height.dispose();
+    super.dispose();
+  }
+
+  void _setUnit(MeasureUnit next) {
+    final w = widthPx;
+    final h = heightPx;
+    unit = next;
+    width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
       title: const Text('Canvas Size'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Current ${c.document.width}×${c.document.height}'),
-          TextField(controller: w, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number),
-          TextField(controller: h, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number),
-        ],
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('Current ${PpiMath.documentSummary(widget.controller.document.width, widget.controller.document.height, ppi)}'),
+            Row(
+              children: [
+                Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
+                const SizedBox(width: 8),
+                _unitDropdown(unit, _setUnit),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(_measureSummary(widthPx, heightPx, ppi, layers: widget.controller.document.layers.length), style: const TextStyle(fontSize: 12)),
+          ],
+        ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, (width: widthPx, height: heightPx)),
+          child: const Text('OK'),
+        ),
       ],
-    ),
-  );
-  if (ok == true) {
-    c.resizeCanvas(int.tryParse(w.text) ?? c.document.width, int.tryParse(h.text) ?? c.document.height);
+    );
   }
 }
 
 Future<void> showImageSizeDialog(BuildContext context, EditorController c) async {
-  final w = TextEditingController(text: '${c.document.width}');
-  final h = TextEditingController(text: '${c.document.height}');
-  final ok = await showDialog<bool>(
+  final result = await showDialog<({int width, int height, int ppi})>(
     context: context,
-    builder: (context) => AlertDialog(
+    builder: (context) => _ImageSizeDialog(controller: c),
+  );
+  if (result != null) {
+    c.resizeImage(result.width, result.height, ppi: result.ppi);
+  }
+}
+
+class _ImageSizeDialog extends StatefulWidget {
+  const _ImageSizeDialog({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_ImageSizeDialog> createState() => _ImageSizeDialogState();
+}
+
+class _ImageSizeDialogState extends State<_ImageSizeDialog> {
+  late final TextEditingController width;
+  late final TextEditingController height;
+  late final TextEditingController ppiField;
+  MeasureUnit unit = MeasureUnit.px;
+  bool constrain = true;
+  bool resample = true;
+  late int ppi;
+  late final double aspect;
+
+  int get widthPx => PpiMath.toPixels(double.tryParse(width.text) ?? 0, unit, ppi);
+  int get heightPx => PpiMath.toPixels(double.tryParse(height.text) ?? 0, unit, ppi);
+
+  @override
+  void initState() {
+    super.initState();
+    final doc = widget.controller.document;
+    ppi = doc.ppi;
+    aspect = doc.width / doc.height;
+    width = TextEditingController(text: '${doc.width}');
+    height = TextEditingController(text: '${doc.height}');
+    ppiField = TextEditingController(text: '$ppi');
+  }
+
+  @override
+  void dispose() {
+    width.dispose();
+    height.dispose();
+    ppiField.dispose();
+    super.dispose();
+  }
+
+  void _writePixels(int w, int h) {
+    width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+  }
+
+  void _setUnit(MeasureUnit next) {
+    final w = widthPx;
+    final h = heightPx;
+    unit = next;
+    _writePixels(w, h);
+    setState(() {});
+  }
+
+  void _setPpi(int next) {
+    final old = ppi;
+    ppi = PpiMath.clampPpi(next);
+    ppiField.text = '$ppi';
+    if (resample) {
+      final sized = PpiMath.imageSizePixels(
+        width: widget.controller.document.width,
+        height: widget.controller.document.height,
+        oldPpi: widget.controller.document.ppi,
+        newPpi: ppi,
+        resample: true,
+      );
+      _writePixels(sized.width, sized.height);
+    } else {
+      _writePixels(widget.controller.document.width, widget.controller.document.height);
+    }
+    if (old != ppi) {
+      setState(() {});
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _onWidth(String _) {
+    if (constrain) {
+      final w = widthPx;
+      final h = (w / aspect).round().clamp(1, 8192);
+      height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
+  void _onHeight(String _) {
+    if (constrain) {
+      final h = heightPx;
+      final w = (h * aspect).round().clamp(1, 8192);
+      width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = widget.controller.document;
+    return AlertDialog(
       title: const Text('Image Size'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('Resample ${c.document.width}×${c.document.height}  ·  ${c.document.dpi} dpi'),
-          TextField(controller: w, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number),
-          TextField(controller: h, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number),
-        ],
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Current ${PpiMath.documentSummary(doc.width, doc.height, doc.ppi)}'),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: width,
+                      enabled: resample,
+                      decoration: const InputDecoration(labelText: 'Width'),
+                      keyboardType: TextInputType.number,
+                      onChanged: _onWidth,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: height,
+                      enabled: resample,
+                      decoration: const InputDecoration(labelText: 'Height'),
+                      keyboardType: TextInputType.number,
+                      onChanged: _onHeight,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _unitDropdown(unit, _setUnit),
+                ],
+              ),
+              TextField(
+                controller: ppiField,
+                decoration: const InputDecoration(labelText: 'Resolution (Pixels/Inch)'),
+                keyboardType: TextInputType.number,
+                onChanged: (v) => _setPpi(int.tryParse(v) ?? ppi),
+              ),
+              const SizedBox(height: 6),
+              _ppiChips(ppi, _setPpi),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Constrain Proportions'),
+                value: constrain,
+                onChanged: (v) => setState(() => constrain = v ?? true),
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Resample'),
+                value: resample,
+                onChanged: (v) {
+                  resample = v ?? true;
+                  if (!resample) {
+                    _writePixels(doc.width, doc.height);
+                  }
+                  setState(() {});
+                },
+              ),
+              Text(
+                _measureSummary(
+                  resample ? widthPx : doc.width,
+                  resample ? heightPx : doc.height,
+                  ppi,
+                  layers: doc.layers.length,
+                ),
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('OK')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () => Navigator.pop(
+            context,
+            (
+              width: resample ? widthPx : doc.width,
+              height: resample ? heightPx : doc.height,
+              ppi: ppi,
+            ),
+          ),
+          child: const Text('OK'),
+        ),
       ],
-    ),
-  );
-  if (ok == true) {
-    c.resizeImage(int.tryParse(w.text) ?? c.document.width, int.tryParse(h.text) ?? c.document.height);
+    );
   }
 }
 
@@ -209,7 +515,8 @@ Future<void> showDocumentInfoDialog(BuildContext context, EditorController c) {
         children: [
           Text('Name: ${doc.name}'),
           Text('Size: ${doc.width}×${doc.height} px'),
-          Text('DPI: ${doc.dpi}'),
+          Text('Resolution: ${doc.ppi} PPI'),
+          Text('Print size: ${PpiMath.formatPhysical(doc.width, doc.height, doc.ppi)}'),
           Text('Layers: ${doc.layers.length}'),
           Text('Active: ${doc.activeLayer.name}'),
         ],

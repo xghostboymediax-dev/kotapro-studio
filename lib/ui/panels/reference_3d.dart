@@ -173,5 +173,11 @@ class _MannequinPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _MannequinPainter oldDelegate) => true;
+  bool shouldRepaint(covariant _MannequinPainter oldDelegate) =>
+      oldDelegate.yaw != yaw ||
+      oldDelegate.pitch != pitch ||
+      oldDelegate.light != light ||
+      oldDelegate.primitive != primitive ||
+      oldDelegate.fullQuality != fullQuality ||
+      oldDelegate.joints != joints;
 }

@@ -89,6 +89,9 @@ class KotaLayer {
   List<VectorPrimitive> vectors;
   String? text;
   Uint8List? transformOrigin;
+  int revision = 0;
+
+  void markDirty() => revision++;
 
   KotaLayer duplicate({String? name}) {
     return KotaLayer(
