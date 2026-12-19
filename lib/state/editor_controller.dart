@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
 import '../brushes/brush_library.dart';
+import '../core/aspect_ratio.dart';
 import '../core/kp_limits.dart';
+import '../core/pixel_scale.dart';
 import '../core/ppi.dart';
 import '../core/prefs/app_prefs.dart';
 import '../engine/brush_engine.dart';
@@ -83,6 +85,9 @@ class EditorController extends ChangeNotifier {
   bool showGrid = false;
   bool showGuides = false;
   bool showRulers = false;
+  AspectRatioLock cropLock = const AspectRatioLock.free();
+  Rect? cropRect;
+  Offset? _cropDragStart;
   MeasureUnit rulerUnit = MeasureUnit.px;
   bool showPrintBleed = false;
   bool showPerspective = false;
@@ -109,6 +114,8 @@ class EditorController extends ChangeNotifier {
   final ValueNotifier<int> liveStrokeListenable = ValueNotifier<int>(0);
   final ValueNotifier<int> brushListenable = ValueNotifier<int>(0);
   final ValueNotifier<int> layerUiListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> cropListenable = ValueNotifier<int>(0);
+  final ValueNotifier<int> overlayListenable = ValueNotifier<int>(0);
   Offset? hoverLocal;
   Offset? hoverDoc;
   Size canvasViewSize = Size.zero;
@@ -164,6 +171,112 @@ class EditorController extends ChangeNotifier {
   void notifyLiveStroke() => liveStrokeListenable.value++;
   void notifyBrush() => brushListenable.value++;
   void notifyLayerUi() => layerUiListenable.value++;
+  void notifyCrop() => cropListenable.value++;
+  void notifyOverlay() => overlayListenable.value++;
+
+  bool get snapToPixel => document.snapToPixel;
+  int get pixelScale => document.pixelScale;
+
+  bool get nearestNeighborDisplay =>
+      PixelScaleMath.nearestNeighbor(pixelScale: document.pixelScale, snapToPixel: document.snapToPixel);
+
+  StrokePoint snapStroke(StrokePoint point) {
+    if (!document.snapToPixel && document.pixelScale <= 1) {
+      return point;
+    }
+    if (!document.snapToPixel) {
+      return point;
+    }
+    final snapped = PixelScaleMath.snapPoint(
+      x: point.x,
+      y: point.y,
+      scale: document.pixelScale,
+      width: document.width,
+      height: document.height,
+    );
+    return StrokePoint(snapped.x, snapped.y, pressure: point.pressure, tilt: point.tilt);
+  }
+
+  bool pixelGridVisible({required double screenPixelsPerDocPixel}) {
+    return PixelScaleMath.overlayVisible(
+      enabled: document.showPixelGrid,
+      pixelScale: document.pixelScale,
+      screenPixelsPerDocPixel: screenPixelsPerDocPixel,
+    );
+  }
+
+  void togglePixelGrid() {
+    document.showPixelGrid = !document.showPixelGrid;
+    notifyOverlay();
+    notifyView();
+  }
+
+  void toggleSnapToPixel() {
+    document.snapToPixel = !document.snapToPixel;
+    notifyOverlay();
+    notifyView();
+  }
+
+  void setPixelScale(int scale) {
+    document.pixelScale = PixelScaleMath.clampScale(scale);
+    if (document.pixelScale > 1) {
+      document.showPixelGrid = true;
+      document.snapToPixel = true;
+    }
+    status = 'Pixel Scale ${PixelScaleMath.label(document.pixelScale)}';
+    notifyOverlay();
+    notifyView();
+    touch();
+  }
+
+  void setCropLock(AspectRatioLock lock) {
+    cropLock = lock;
+    if (cropRect != null && lock.locked) {
+      final box = AspectRatioMath.constrainCrop(
+        startX: cropRect!.left.round(),
+        startY: cropRect!.top.round(),
+        endX: cropRect!.right.round(),
+        endY: cropRect!.bottom.round(),
+        canvasWidth: document.width,
+        canvasHeight: document.height,
+        lock: lock,
+      );
+      cropRect = Rect.fromLTWH(box.left.toDouble(), box.top.toDouble(), box.width.toDouble(), box.height.toDouble());
+    }
+    notifyCrop();
+    notifyView();
+  }
+
+  void beginCropSession() {
+    cropRect ??= Rect.fromLTWH(0, 0, document.width.toDouble(), document.height.toDouble());
+    notifyCrop();
+  }
+
+  void applyCrop() {
+    final rect = cropRect;
+    if (rect == null) {
+      return;
+    }
+    final fitted = limits.clampCanvas(rect.width.round(), rect.height.round());
+    DocumentOps.crop(
+      document,
+      rect.left.round(),
+      rect.top.round(),
+      fitted.width,
+      fitted.height,
+    );
+    cropRect = null;
+    selection = null;
+    layerCache.invalidateAll();
+    status = PpiMath.documentSummary(document.width, document.height, document.ppi);
+    notifyCrop();
+    refreshDisplay();
+  }
+
+  void cancelCrop() {
+    cropRect = null;
+    notifyCrop();
+  }
 
   bool get usesLiveStrokeOverlay =>
       tool == KotaTool.brush || tool == KotaTool.pencil || tool == KotaTool.airbrush;
@@ -246,6 +359,9 @@ class EditorController extends ChangeNotifier {
       brush.hardness = 0.12;
       brush.flow = 0.35;
       brush.spacing = 0.12;
+    }
+    if (next == KotaTool.crop) {
+      beginCropSession();
     }
     notifyListeners();
   }
@@ -370,6 +486,7 @@ class EditorController extends ChangeNotifier {
     int? ppi,
     int background = 0xFFF7F5EF,
     String? name,
+    int pixelScale = 1,
   }) {
     _stashSession();
     final fitted = limits.clampCanvas(
@@ -383,6 +500,9 @@ class EditorController extends ChangeNotifier {
       ppi: PpiMath.clampPpi(ppi ?? dpi),
       backgroundColor: background,
       name: name ?? 'Untitled-$untitled',
+      pixelScale: pixelScale,
+      showPixelGrid: pixelScale > 1,
+      snapToPixel: pixelScale > 1,
     );
     sessions.add(DocumentSession(doc));
     _activateSession(sessions.length - 1);
@@ -429,7 +549,7 @@ class EditorController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void newDocument(int width, int height, {int dpi = 72, int? ppi, int backgroundColor = 0xFFF7F5EF, String name = 'Untitled'}) {
+  void newDocument(int width, int height, {int dpi = 72, int? ppi, int backgroundColor = 0xFFF7F5EF, String name = 'Untitled', int pixelScale = 1}) {
     final fitted = limits.clampCanvas(width, height);
     document = KotaDocument(
       width: fitted.width,
@@ -437,6 +557,9 @@ class EditorController extends ChangeNotifier {
       ppi: PpiMath.clampPpi(ppi ?? dpi),
       backgroundColor: backgroundColor,
       name: name,
+      pixelScale: pixelScale,
+      showPixelGrid: pixelScale > 1,
+      snapToPixel: pixelScale > 1,
     );
     sessions
       ..clear()
@@ -525,14 +648,21 @@ class EditorController extends ChangeNotifier {
 
   void beginStroke(StrokePoint point) {
     if (tool == KotaTool.hand || tool == KotaTool.zoom) return;
+    final snapped = snapStroke(point);
+    if (tool == KotaTool.crop) {
+      _cropDragStart = Offset(snapped.x, snapped.y);
+      cropRect = Rect.fromLTWH(snapped.x, snapped.y, 1, 1);
+      notifyCrop();
+      return;
+    }
     final layer = document.activeLayer;
     if (layer.locked || layer.lockPixels) return;
     if (tool == KotaTool.move && layer.lockPosition) return;
     _beforeStroke = undo.snapshot(document, document.activeLayer.id);
     _stroke
       ..clear()
-      ..add(point);
-    _dragStart = Offset(point.x, point.y);
+      ..add(snapped);
+    _dragStart = Offset(snapped.x, snapped.y);
     _liveOverlayStroke = usesLiveStrokeOverlay;
     if (_liveOverlayStroke) {
       _liveOverlay = Uint8List(document.width * document.height * 4);
@@ -544,8 +674,23 @@ class EditorController extends ChangeNotifier {
   }
 
   void extendStroke(StrokePoint point) {
+    final snapped = snapStroke(point);
+    if (tool == KotaTool.crop && _cropDragStart != null) {
+      final box = AspectRatioMath.constrainCrop(
+        startX: _cropDragStart!.dx.round(),
+        startY: _cropDragStart!.dy.round(),
+        endX: snapped.x.round(),
+        endY: snapped.y.round(),
+        canvasWidth: document.width,
+        canvasHeight: document.height,
+        lock: cropLock,
+      );
+      cropRect = Rect.fromLTWH(box.left.toDouble(), box.top.toDouble(), box.width.toDouble(), box.height.toDouble());
+      notifyCrop();
+      return;
+    }
     if (_beforeStroke == null) return;
-    _stroke.add(point);
+    _stroke.add(snapped);
     if (_liveOverlayStroke) {
       _stampLiveOverlay(point);
       notifyLiveStroke();
@@ -555,6 +700,11 @@ class EditorController extends ChangeNotifier {
   }
 
   void endStroke() {
+    if (tool == KotaTool.crop) {
+      _cropDragStart = null;
+      notifyCrop();
+      return;
+    }
     if (_beforeStroke == null) return;
     _commitTool();
     final after = undo.snapshot(document, document.activeLayer.id);
@@ -1834,6 +1984,8 @@ class EditorController extends ChangeNotifier {
     liveStrokeListenable.dispose();
     brushListenable.dispose();
     layerUiListenable.dispose();
+    cropListenable.dispose();
+    overlayListenable.dispose();
     super.dispose();
   }
 

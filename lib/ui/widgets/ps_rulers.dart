@@ -14,7 +14,7 @@ class PsRulerCorner extends StatelessWidget {
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     return GestureDetector(
-      onSecondaryTapDown: (details) => _pickUnit(context, details.globalPosition),
+      onSecondaryTapDown: (details) => pickGridControls(context, details.globalPosition),
       child: Container(
         width: 18,
         height: 18,
@@ -28,18 +28,37 @@ class PsRulerCorner extends StatelessWidget {
     );
   }
 
-  Future<void> _pickUnit(BuildContext context, Offset global) async {
-    final selected = await showMenu<MeasureUnit>(
+  Future<void> pickGridControls(BuildContext context, Offset global) async {
+    final selected = await showMenu<String>(
       context: context,
       position: RelativeRect.fromLTRB(global.dx, global.dy, global.dx, global.dy),
       items: [
+        PopupMenuItem(value: 'pixelGrid', child: Text(controller.document.showPixelGrid ? 'Hide Pixel Grid' : 'Pixel Grid')),
+        PopupMenuItem(value: 'snap', child: Text(controller.document.snapToPixel ? 'Snap to Pixel: On' : 'Snap to Pixel')),
+        for (final cell in const <int>[1, 2, 4, 8, 16, 32, 64])
+          PopupMenuItem(value: 'scale-$cell', child: Text('Pixel Scale $cell×$cell')),
         for (final unit in MeasureUnit.values)
-          if (unit != MeasureUnit.pc)
-            PopupMenuItem<MeasureUnit>(value: unit, child: Text(unit.menuLabel)),
+          if (unit != MeasureUnit.pc) PopupMenuItem(value: 'unit-${unit.name}', child: Text(unit.menuLabel)),
       ],
     );
-    if (selected != null) {
-      controller.setRulerUnit(selected);
+    if (selected == null) {
+      return;
+    }
+    if (selected == 'pixelGrid') {
+      controller.togglePixelGrid();
+      return;
+    }
+    if (selected == 'snap') {
+      controller.toggleSnapToPixel();
+      return;
+    }
+    if (selected.startsWith('scale-')) {
+      controller.setPixelScale(int.parse(selected.substring(6)));
+      return;
+    }
+    if (selected.startsWith('unit-')) {
+      final name = selected.substring(5);
+      controller.setRulerUnit(MeasureUnit.values.firstWhere((unit) => unit.name == name));
     }
   }
 }
@@ -56,7 +75,7 @@ class PsHorizontalRuler extends StatelessWidget {
         listenable: Listenable.merge(<Listenable>[controller, controller.viewListenable]),
         builder: (context, _) {
           return GestureDetector(
-            onSecondaryTapDown: (details) => PsRulerCorner(controller: controller)._pickUnit(context, details.globalPosition),
+            onSecondaryTapDown: (details) => PsRulerCorner(controller: controller).pickGridControls(context, details.globalPosition),
             child: CustomPaint(
               painter: _RulerPainter(controller: controller, horizontal: true),
               child: const SizedBox(height: 18, width: double.infinity),
@@ -80,7 +99,7 @@ class PsVerticalRuler extends StatelessWidget {
         listenable: Listenable.merge(<Listenable>[controller, controller.viewListenable]),
         builder: (context, _) {
           return GestureDetector(
-            onSecondaryTapDown: (details) => PsRulerCorner(controller: controller)._pickUnit(context, details.globalPosition),
+            onSecondaryTapDown: (details) => PsRulerCorner(controller: controller).pickGridControls(context, details.globalPosition),
             child: CustomPaint(
               painter: _RulerPainter(controller: controller, horizontal: false),
               child: const SizedBox(width: 18, height: double.infinity),

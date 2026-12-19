@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../core/pixel_scale.dart';
 import '../core/ppi.dart';
 import 'layer.dart';
 import 'photo_settings.dart';
@@ -34,8 +35,12 @@ class KotaDocument {
     this.name = 'Untitled',
     int dpi = 72,
     int? ppi,
+    int pixelScale = 1,
+    this.showPixelGrid = false,
+    this.snapToPixel = false,
     this.backgroundColor = 0xFFF7F5EF,
   })  : ppi = PpiMath.clampPpi(ppi ?? dpi),
+        pixelScale = PixelScaleMath.clampScale(pixelScale),
         layers = layers ??
             <KotaLayer>[
               KotaLayer(name: 'Background', width: width, height: height)
@@ -54,6 +59,9 @@ class KotaDocument {
   PhotoSettings photo;
   String name;
   int ppi;
+  int pixelScale;
+  bool showPixelGrid;
+  bool snapToPixel;
   int backgroundColor;
 
   int get dpi => ppi;
@@ -101,6 +109,9 @@ class KotaDocument {
       photo: photo.copy(),
       name: name,
       ppi: ppi,
+      pixelScale: pixelScale,
+      showPixelGrid: showPixelGrid,
+      snapToPixel: snapToPixel,
       backgroundColor: backgroundColor,
     )..embeddedPhoto =
         embeddedPhoto == null ? null : Uint8List.fromList(embeddedPhoto!);

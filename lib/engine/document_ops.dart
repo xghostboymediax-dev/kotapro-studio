@@ -46,6 +46,23 @@ class DocumentOps {
     doc.height = nh;
   }
 
+  static void crop(KotaDocument doc, int left, int top, int width, int height) {
+    final nw = width.clamp(16, doc.width);
+    final nh = height.clamp(16, doc.height);
+    final x0 = left.clamp(0, doc.width - nw);
+    final y0 = top.clamp(0, doc.height - nh);
+    for (var i = 0; i < doc.layers.length; i++) {
+      doc.layers[i] = _cropLayer(doc.layers[i], doc.width, doc.height, x0, y0, nw, nh);
+    }
+    for (final frame in doc.frames) {
+      for (var i = 0; i < frame.layers.length; i++) {
+        frame.layers[i] = _cropLayer(frame.layers[i], doc.width, doc.height, x0, y0, nw, nh);
+      }
+    }
+    doc.width = nw;
+    doc.height = nh;
+  }
+
   static void rotateCanvas(KotaDocument doc, int quarterTurns) {
     final turns = quarterTurns % 4;
     if (turns == 0) return;
@@ -329,6 +346,31 @@ class DocumentOps {
     return _cloneLayer(layer, nw, nh, pixels);
   }
 
+  static KotaLayer _cropLayer(KotaLayer layer, int ow, int oh, int x0, int y0, int nw, int nh) {
+    final pixels = Uint8List(nw * nh * 4);
+    Uint8List? mask;
+    if (layer.mask != null) {
+      mask = Uint8List(nw * nh);
+    }
+    for (var y = 0; y < nh; y++) {
+      for (var x = 0; x < nw; x++) {
+        final sx = x0 + x;
+        final sy = y0 + y;
+        if (sx < 0 || sy < 0 || sx >= ow || sy >= oh) continue;
+        final si = (sy * ow + sx) * 4;
+        final di = (y * nw + x) * 4;
+        pixels[di] = layer.pixels[si];
+        pixels[di + 1] = layer.pixels[si + 1];
+        pixels[di + 2] = layer.pixels[si + 2];
+        pixels[di + 3] = layer.pixels[si + 3];
+        if (mask != null && layer.mask != null) {
+          mask[y * nw + x] = layer.mask![sy * ow + sx];
+        }
+      }
+    }
+    return _cloneLayer(layer, nw, nh, pixels, mask: mask);
+  }
+
   static KotaLayer _scaleLayer(KotaLayer layer, int ow, int oh, int nw, int nh) {
     final pixels = Uint8List(nw * nh * 4);
     for (var y = 0; y < nh; y++) {
@@ -378,7 +420,7 @@ class DocumentOps {
     return _cloneLayer(layer, nw, nh, pixels);
   }
 
-  static KotaLayer _cloneLayer(KotaLayer layer, int w, int h, Uint8List pixels) {
+  static KotaLayer _cloneLayer(KotaLayer layer, int w, int h, Uint8List pixels, {Uint8List? mask}) {
     return KotaLayer(
       id: layer.id,
       name: layer.name,
@@ -390,7 +432,7 @@ class DocumentOps {
       opacity: layer.opacity,
       blendMode: layer.blendMode,
       clippingMask: layer.clippingMask,
-      mask: layer.mask == null ? null : Uint8List(w * h),
+      mask: mask ?? (layer.mask == null ? null : Uint8List(w * h)),
       styles: layer.styles.map((s) => s.copy()).toList(),
       kind: layer.kind,
       vectors: layer.vectors,

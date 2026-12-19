@@ -157,6 +157,8 @@ List<PsCascadeEntry> studioPowerEntries(EditorController c) {
       icon: Icons.grid_on,
       children: [
         PsCascadeEntry.item(id: 'grid', label: c.showGrid ? 'Hide Grid' : 'Toggle Grid', icon: Icons.grid_on),
+        PsCascadeEntry.item(id: 'pixelGrid', label: c.document.showPixelGrid ? 'Hide Pixel Grid' : 'Pixel Grid', icon: Icons.grid_4x4),
+        PsCascadeEntry.item(id: 'snapPixel', label: c.document.snapToPixel ? 'Snap to Pixel: On' : 'Snap to Pixel', icon: Icons.grid_3x3),
         PsCascadeEntry.item(id: 'guides', label: c.showGuides ? 'Hide Guides / Rulers' : 'Toggle Guides / Rulers', icon: Icons.straighten),
         PsCascadeEntry.item(id: 'bleed', label: c.showPrintBleed ? 'Hide Print Bleed & Trim' : 'Toggle Print Bleed & Trim Preview', icon: Icons.crop),
         PsCascadeEntry.item(id: 'lock', label: c.document.activeLayer.locked ? 'Unlock Layer Position' : 'Lock Layer Position', icon: Icons.lock),
@@ -391,6 +393,12 @@ Future<void> runStudioMenuAction(BuildContext context, EditorController c, Strin
     case 'grid':
       c.showGrid = !c.showGrid;
       c.touch();
+      break;
+    case 'pixelGrid':
+      c.togglePixelGrid();
+      break;
+    case 'snapPixel':
+      c.toggleSnapToPixel();
       break;
     case 'guides':
       c.showGuides = !c.showGuides;

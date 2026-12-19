@@ -1,9 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/aspect_ratio.dart';
+import '../../core/pixel_scale.dart';
 import '../../core/ppi.dart';
 import '../../engine/filters.dart';
 import '../../io/image_codec.dart';
+import '../../models/tools.dart';
 import '../../state/editor_controller.dart';
+import '../widgets/size_lock_controls.dart';
 
 class NewDocumentResult {
   const NewDocumentResult({
@@ -12,6 +16,7 @@ class NewDocumentResult {
     required this.dpi,
     required this.background,
     required this.name,
+    this.pixelScale = 1,
   });
 
   final int width;
@@ -19,6 +24,7 @@ class NewDocumentResult {
   final int dpi;
   final int background;
   final String name;
+  final int pixelScale;
 }
 
 Widget _ppiChips(int ppi, ValueChanged<int> onPick) {
@@ -70,7 +76,7 @@ class _NewDocumentDialog extends StatefulWidget {
   State<_NewDocumentDialog> createState() => _NewDocumentDialogState();
 }
 
-class _NewDocumentDialogState extends State<_NewDocumentDialog> {
+class _NewDocumentDialogState extends State<_NewDocumentDialog> with SizeLockDialogMixin {
   late final TextEditingController name;
   late final TextEditingController width;
   late final TextEditingController height;
@@ -78,6 +84,7 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
   int background = 0xFFF7F5EF;
   MeasureUnit unit = MeasureUnit.px;
   int ppi = PpiMath.defaultPpi;
+  int pixelScale = PixelScaleMath.defaultScale;
 
   static const presets = <(String, int, int, int)>[
     ('HD 1920×1080', 1920, 1080, 72),
@@ -85,6 +92,9 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
     ('A4 300 PPI', 2480, 3508, 300),
     ('Comic 1600×2400', 1600, 2400, 72),
     ('Lite 1280×800', 1280, 800, 72),
+    ('Story 1080×1920', 1080, 1920, 72),
+    ('Square 1080', 1080, 1080, 72),
+    ('Photo 3000×2000', 3000, 2000, 300),
   ];
 
   int get widthPx => PpiMath.toPixels(double.tryParse(width.text) ?? 0, unit, ppi);
@@ -124,12 +134,33 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
     setState(() {});
   }
 
+  void _writePixels(int w, int h) {
+    width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+  }
+
+  void _onWidth(String _) {
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyWidth(width: widthPx, lock: aspectLock);
+      height.text = PpiMath.fromPixels(fitted.height, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
+  void _onHeight(String _) {
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyHeight(height: heightPx, lock: aspectLock);
+      width.text = PpiMath.fromPixels(fitted.width, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('New Document'),
       content: SizedBox(
-        width: 460,
+        width: 520,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -140,28 +171,74 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
-                children: presets
-                    .map(
-                      (p) => ActionChip(
-                        label: Text(p.$1),
-                        onPressed: () {
-                          unit = MeasureUnit.px;
-                          width.text = '${p.$2}';
-                          height.text = '${p.$3}';
-                          _setPpi(p.$4);
-                        },
-                      ),
-                    )
-                    .toList(),
+                children: [
+                  ...presets.map(
+                    (p) => ActionChip(
+                      label: Text(p.$1),
+                      onPressed: () {
+                        unit = MeasureUnit.px;
+                        width.text = '${p.$2}';
+                        height.text = '${p.$3}';
+                        _setPpi(p.$4);
+                      },
+                    ),
+                  ),
+                  for (final side in PixelScaleMath.squareCanvasPresets)
+                    ActionChip(
+                      key: Key('square-preset-$side'),
+                      label: Text('$side×$side'),
+                      onPressed: () {
+                        unit = MeasureUnit.px;
+                        pixelScale = 1;
+                        width.text = '$side';
+                        height.text = '$side';
+                        setState(() {});
+                      },
+                    ),
+                ],
               ),
               Row(
                 children: [
-                  Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
+                  Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: _onWidth)),
                   const SizedBox(width: 8),
-                  Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
+                  Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: _onHeight)),
                   const SizedBox(width: 8),
                   _unitDropdown(unit, _setUnit),
                 ],
+              ),
+              const SizedBox(height: 8),
+              SizeLockControls(
+                locked: aspectLocked,
+                squareLock: squareLock,
+                lock: aspectLock,
+                customWidth: customRatioW,
+                customHeight: customRatioH,
+                readout: aspectLocked ? 'Locked ${aspectLock.label} · ${aspectReadout(widthPx, heightPx)}' : 'Free · ${aspectReadout(widthPx, heightPx)}',
+                onLocked: (value) => setState(() {
+                  if (value) {
+                    lockCurrent(widthPx, heightPx);
+                  } else {
+                    unlockAspect();
+                  }
+                }),
+                onSquareLock: (value) => setState(() {
+                  applySquareLock(value, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onSwap: () => setState(() {
+                  final swapped = swapSize(widthPx, heightPx);
+                  _writePixels(swapped.width, swapped.height);
+                }),
+                onPreset: (preset) => setState(() {
+                  applyPreset(preset, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onCustom: (w, h) => setState(() {
+                  customRatioW = w;
+                  customRatioH = h;
+                  applyPreset(AspectRatioMath.presets.last, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                showPixelScale: true,
+                pixelScale: pixelScale,
+                onPixelScale: (value) => setState(() => pixelScale = value),
               ),
               TextField(
                 controller: ppiField,
@@ -172,7 +249,10 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
               const SizedBox(height: 6),
               _ppiChips(ppi, _setPpi),
               const SizedBox(height: 8),
-              Text(_measureSummary(widthPx, heightPx, ppi), style: const TextStyle(fontSize: 12)),
+              Text(
+                '${_measureSummary(widthPx, heightPx, ppi)}\nAspect: ${AspectRatioMath.format(widthPx, heightPx)} · Pixel Scale ${PixelScaleMath.label(pixelScale)}',
+                style: const TextStyle(fontSize: 12),
+              ),
               const SizedBox(height: 8),
               const Text('Background'),
               Wrap(
@@ -200,6 +280,7 @@ class _NewDocumentDialogState extends State<_NewDocumentDialog> {
                 dpi: ppi,
                 background: background,
                 name: name.text.trim().isEmpty ? 'Untitled' : name.text.trim(),
+                pixelScale: pixelScale,
               ),
             );
           },
@@ -236,7 +317,7 @@ class _CanvasSizeDialog extends StatefulWidget {
   State<_CanvasSizeDialog> createState() => _CanvasSizeDialogState();
 }
 
-class _CanvasSizeDialogState extends State<_CanvasSizeDialog> {
+class _CanvasSizeDialogState extends State<_CanvasSizeDialog> with SizeLockDialogMixin {
   late final TextEditingController width;
   late final TextEditingController height;
   MeasureUnit unit = MeasureUnit.px;
@@ -268,29 +349,83 @@ class _CanvasSizeDialogState extends State<_CanvasSizeDialog> {
     setState(() {});
   }
 
+  void _writePixels(int w, int h) {
+    width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+  }
+
+  void _onWidth(String _) {
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyWidth(width: widthPx, lock: aspectLock);
+      height.text = PpiMath.fromPixels(fitted.height, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
+  void _onHeight(String _) {
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyHeight(height: heightPx, lock: aspectLock);
+      width.text = PpiMath.fromPixels(fitted.width, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
       title: const Text('Canvas Size'),
       content: SizedBox(
-        width: 420,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Current ${PpiMath.documentSummary(widget.controller.document.width, widget.controller.document.height, ppi)}'),
-            Row(
-              children: [
-                Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
-                const SizedBox(width: 8),
-                Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: (_) => setState(() {}))),
-                const SizedBox(width: 8),
-                _unitDropdown(unit, _setUnit),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(_measureSummary(widthPx, heightPx, ppi, layers: widget.controller.document.layers.length), style: const TextStyle(fontSize: 12)),
-          ],
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Current ${PpiMath.documentSummary(widget.controller.document.width, widget.controller.document.height, ppi)}'),
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: _onWidth)),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: _onHeight)),
+                  const SizedBox(width: 8),
+                  _unitDropdown(unit, _setUnit),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizeLockControls(
+                locked: aspectLocked,
+                squareLock: squareLock,
+                lock: aspectLock,
+                customWidth: customRatioW,
+                customHeight: customRatioH,
+                readout: aspectLocked ? 'Locked ${aspectLock.label} · ${aspectReadout(widthPx, heightPx)}' : 'Free · ${aspectReadout(widthPx, heightPx)}',
+                onLocked: (value) => setState(() {
+                  if (value) {
+                    lockCurrent(widthPx, heightPx);
+                  } else {
+                    unlockAspect();
+                  }
+                }),
+                onSquareLock: (value) => setState(() {
+                  applySquareLock(value, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onSwap: () => setState(() {
+                  final swapped = swapSize(widthPx, heightPx);
+                  _writePixels(swapped.width, swapped.height);
+                }),
+                onPreset: (preset) => setState(() {
+                  applyPreset(preset, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onCustom: (w, h) => setState(() {
+                  customRatioW = w;
+                  customRatioH = h;
+                  applyPreset(AspectRatioMath.presets.last, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+              ),
+              const SizedBox(height: 8),
+              Text(_measureSummary(widthPx, heightPx, ppi, layers: widget.controller.document.layers.length), style: const TextStyle(fontSize: 12)),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -298,6 +433,178 @@ class _CanvasSizeDialogState extends State<_CanvasSizeDialog> {
         FilledButton(
           onPressed: () => Navigator.pop(context, (width: widthPx, height: heightPx)),
           child: const Text('OK'),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> showCropDialog(BuildContext context, EditorController c) async {
+  c.setTool(KotaTool.crop);
+  c.beginCropSession();
+  final result = await showDialog<({int left, int top, int width, int height})>(
+    context: context,
+    builder: (context) => _CropDialog(controller: c),
+  );
+  if (result != null) {
+    c.cropRect = Rect.fromLTWH(
+      result.left.toDouble(),
+      result.top.toDouble(),
+      result.width.toDouble(),
+      result.height.toDouble(),
+    );
+    c.applyCrop();
+  }
+}
+
+class _CropDialog extends StatefulWidget {
+  const _CropDialog({required this.controller});
+  final EditorController controller;
+
+  @override
+  State<_CropDialog> createState() => _CropDialogState();
+}
+
+class _CropDialogState extends State<_CropDialog> with SizeLockDialogMixin {
+  late final TextEditingController width;
+  late final TextEditingController height;
+  MeasureUnit unit = MeasureUnit.px;
+
+  int get ppi => widget.controller.document.ppi;
+  int get widthPx => PpiMath.toPixels(double.tryParse(width.text) ?? 0, unit, ppi);
+  int get heightPx => PpiMath.toPixels(double.tryParse(height.text) ?? 0, unit, ppi);
+
+  @override
+  void initState() {
+    super.initState();
+    final doc = widget.controller.document;
+    final rect = widget.controller.cropRect;
+    width = TextEditingController(text: '${(rect?.width ?? doc.width).round()}');
+    height = TextEditingController(text: '${(rect?.height ?? doc.height).round()}');
+    if (widget.controller.cropLock.locked) {
+      aspectLocked = true;
+      aspectLock = widget.controller.cropLock;
+      squareLock = aspectLock.isSquare;
+    }
+  }
+
+  @override
+  void dispose() {
+    width.dispose();
+    height.dispose();
+    super.dispose();
+  }
+
+  void _writePixels(int w, int h) {
+    width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+  }
+
+  void _setUnit(MeasureUnit next) {
+    final w = widthPx;
+    final h = heightPx;
+    unit = next;
+    _writePixels(w, h);
+    setState(() {});
+  }
+
+  void _onWidth(String _) {
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyWidth(width: widthPx, lock: aspectLock);
+      height.text = PpiMath.fromPixels(fitted.height, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
+  void _onHeight(String _) {
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyHeight(height: heightPx, lock: aspectLock);
+      width.text = PpiMath.fromPixels(fitted.width, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    }
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = widget.controller.document;
+    return AlertDialog(
+      title: const Text('Crop'),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Current ${PpiMath.documentSummary(doc.width, doc.height, ppi)}'),
+              Row(
+                children: [
+                  Expanded(child: TextField(controller: width, decoration: const InputDecoration(labelText: 'Width'), keyboardType: TextInputType.number, onChanged: _onWidth)),
+                  const SizedBox(width: 8),
+                  Expanded(child: TextField(controller: height, decoration: const InputDecoration(labelText: 'Height'), keyboardType: TextInputType.number, onChanged: _onHeight)),
+                  const SizedBox(width: 8),
+                  _unitDropdown(unit, _setUnit),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizeLockControls(
+                locked: aspectLocked,
+                squareLock: squareLock,
+                lock: aspectLock,
+                customWidth: customRatioW,
+                customHeight: customRatioH,
+                readout: aspectLocked ? 'Locked ${aspectLock.label} · ${aspectReadout(widthPx, heightPx)}' : 'Free · ${aspectReadout(widthPx, heightPx)}',
+                onLocked: (value) => setState(() {
+                  if (value) {
+                    lockCurrent(widthPx, heightPx);
+                  } else {
+                    unlockAspect();
+                  }
+                }),
+                onSquareLock: (value) => setState(() {
+                  applySquareLock(value, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onSwap: () => setState(() {
+                  final swapped = swapSize(widthPx, heightPx);
+                  _writePixels(swapped.width, swapped.height);
+                }),
+                onPreset: (preset) => setState(() {
+                  applyPreset(preset, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                  widget.controller.setCropLock(aspectLock);
+                }),
+                onCustom: (w, h) => setState(() {
+                  customRatioW = w;
+                  customRatioH = h;
+                  applyPreset(AspectRatioMath.presets.last, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                  widget.controller.setCropLock(aspectLock);
+                }),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '${_measureSummary(widthPx, heightPx, ppi, layers: doc.layers.length)}\nCrop keeps PPI $ppi and ${unit.shortLabel} readouts.',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          onPressed: () {
+            final fitted = AspectRatioMath.fitLocked(
+              width: widthPx.clamp(16, doc.width),
+              height: heightPx.clamp(16, doc.height),
+              lock: aspectLocked ? aspectLock : const AspectRatioLock.free(),
+              min: 16,
+              max: doc.width > doc.height ? doc.width : doc.height,
+            );
+            final left = ((doc.width - fitted.width) / 2).round().clamp(0, doc.width - 16);
+            final top = ((doc.height - fitted.height) / 2).round().clamp(0, doc.height - 16);
+            widget.controller.setCropLock(aspectLocked ? aspectLock : const AspectRatioLock.free());
+            Navigator.pop(context, (left: left, top: top, width: fitted.width.clamp(16, doc.width), height: fitted.height.clamp(16, doc.height)));
+          },
+          child: const Text('Crop'),
         ),
       ],
     );
@@ -322,15 +629,13 @@ class _ImageSizeDialog extends StatefulWidget {
   State<_ImageSizeDialog> createState() => _ImageSizeDialogState();
 }
 
-class _ImageSizeDialogState extends State<_ImageSizeDialog> {
+class _ImageSizeDialogState extends State<_ImageSizeDialog> with SizeLockDialogMixin {
   late final TextEditingController width;
   late final TextEditingController height;
   late final TextEditingController ppiField;
   MeasureUnit unit = MeasureUnit.px;
-  bool constrain = true;
   bool resample = true;
   late int ppi;
-  late final double aspect;
 
   int get widthPx => PpiMath.toPixels(double.tryParse(width.text) ?? 0, unit, ppi);
   int get heightPx => PpiMath.toPixels(double.tryParse(height.text) ?? 0, unit, ppi);
@@ -340,7 +645,7 @@ class _ImageSizeDialogState extends State<_ImageSizeDialog> {
     super.initState();
     final doc = widget.controller.document;
     ppi = doc.ppi;
-    aspect = doc.width / doc.height;
+    lockCurrent(doc.width, doc.height);
     width = TextEditingController(text: '${doc.width}');
     height = TextEditingController(text: '${doc.height}');
     ppiField = TextEditingController(text: '$ppi');
@@ -391,19 +696,17 @@ class _ImageSizeDialogState extends State<_ImageSizeDialog> {
   }
 
   void _onWidth(String _) {
-    if (constrain) {
-      final w = widthPx;
-      final h = (w / aspect).round().clamp(1, 8192);
-      height.text = PpiMath.fromPixels(h, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyWidth(width: widthPx, lock: aspectLock);
+      height.text = PpiMath.fromPixels(fitted.height, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
     }
     setState(() {});
   }
 
   void _onHeight(String _) {
-    if (constrain) {
-      final h = heightPx;
-      final w = (h * aspect).round().clamp(1, 8192);
-      width.text = PpiMath.fromPixels(w, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
+    if (aspectLocked) {
+      final fitted = AspectRatioMath.applyHeight(height: heightPx, lock: aspectLock);
+      width.text = PpiMath.fromPixels(fitted.width, unit, ppi).toStringAsFixed(unit == MeasureUnit.px ? 0 : 2);
     }
     setState(() {});
   }
@@ -414,7 +717,7 @@ class _ImageSizeDialogState extends State<_ImageSizeDialog> {
     return AlertDialog(
       title: const Text('Image Size'),
       content: SizedBox(
-        width: 460,
+        width: 520,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -454,11 +757,35 @@ class _ImageSizeDialogState extends State<_ImageSizeDialog> {
               ),
               const SizedBox(height: 6),
               _ppiChips(ppi, _setPpi),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Constrain Proportions'),
-                value: constrain,
-                onChanged: (v) => setState(() => constrain = v ?? true),
+              SizeLockControls(
+                locked: aspectLocked,
+                squareLock: squareLock,
+                lock: aspectLock,
+                customWidth: customRatioW,
+                customHeight: customRatioH,
+                readout: aspectLocked ? 'Locked ${aspectLock.label} · ${aspectReadout(widthPx, heightPx)}' : 'Free · ${aspectReadout(widthPx, heightPx)}',
+                onLocked: (value) => setState(() {
+                  if (value) {
+                    lockCurrent(widthPx, heightPx);
+                  } else {
+                    unlockAspect();
+                  }
+                }),
+                onSquareLock: (value) => setState(() {
+                  applySquareLock(value, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onSwap: () => setState(() {
+                  final swapped = swapSize(widthPx, heightPx);
+                  _writePixels(swapped.width, swapped.height);
+                }),
+                onPreset: (preset) => setState(() {
+                  applyPreset(preset, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
+                onCustom: (w, h) => setState(() {
+                  customRatioW = w;
+                  customRatioH = h;
+                  applyPreset(AspectRatioMath.presets.last, widthPx: widthPx, heightPx: heightPx, write: _writePixels);
+                }),
               ),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
@@ -517,6 +844,8 @@ Future<void> showDocumentInfoDialog(BuildContext context, EditorController c) {
           Text('Size: ${doc.width}×${doc.height} px'),
           Text('Resolution: ${doc.ppi} PPI'),
           Text('Print size: ${PpiMath.formatPhysical(doc.width, doc.height, doc.ppi)}'),
+          Text('Aspect: ${AspectRatioMath.format(doc.width, doc.height)}'),
+          Text('Pixel Scale: ${PixelScaleMath.label(doc.pixelScale)}'),
           Text('Layers: ${doc.layers.length}'),
           Text('Active: ${doc.activeLayer.name}'),
         ],
@@ -652,6 +981,7 @@ Future<void> showTransformDialog(
   var rotation = 0.0;
   var skewX = 0.0;
   var skewY = 0.0;
+  var lockAspect = true;
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => StatefulBuilder(
@@ -663,8 +993,28 @@ Future<void> showTransformDialog(
             mainAxisSize: MainAxisSize.min,
             children: [
               if (scale) ...[
-                _slider('Scale X', scaleX, 0.1, 3, (v) => setState(() => scaleX = v)),
-                _slider('Scale Y', scaleY, 0.1, 3, (v) => setState(() => scaleY = v)),
+                _slider('Scale X', scaleX, 0.1, 3, (v) => setState(() {
+                      scaleX = v;
+                      if (lockAspect) scaleY = v;
+                    })),
+                _slider('Scale Y', scaleY, 0.1, 3, (v) => setState(() {
+                      scaleY = v;
+                      if (lockAspect) scaleX = v;
+                    })),
+                CheckboxListTile(
+                  key: const Key('transform-lock-aspect'),
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Lock Aspect Ratio'),
+                  value: lockAspect,
+                  onChanged: (v) => setState(() => lockAspect = v ?? true),
+                ),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Aspect ${AspectRatioMath.format((c.document.width * scaleX).round(), (c.document.height * scaleY).round())}',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
               ],
               if (rotate) _slider('Rotate', rotation, -180, 180, (v) => setState(() => rotation = v)),
               if (skew) ...[
