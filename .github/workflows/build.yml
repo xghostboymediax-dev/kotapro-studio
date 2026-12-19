@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -193,3 +194,51 @@ jobs:
           name: KotaPro-Lite-Android
           path: dist/KotaPro-Lite.apk
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-24.04
+    needs: [windows, macos, android]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    permissions:
+      contents: write
+    steps:
+      - name: Download installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Confirm installer files
+        run: |
+          ls -la release-assets
+          test -f release-assets/KotaPro-Studio-Setup-x64.exe
+          test -f release-assets/KotaPro-Studio-Portable.zip
+          test -f release-assets/KotaPro-Studio.pkg
+          test -f release-assets/KotaPro-Studio.dmg
+          test -f release-assets/KotaPro-Lite.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
+          name: KotaPro Studio & KotaPro Lite ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v1.0.0' }}
+          make_latest: true
+          overwrite_files: true
+          files: release-assets/*
+          body: |
+            Download KotaPro Studio for Windows and Mac, plus KotaPro Lite for Android tablets and phones. Each file below is a direct download.
+
+            ## Windows
+            - **Setup Wizard:** `KotaPro-Studio-Setup-x64.exe` — recommended installer
+            - **Portable:** `KotaPro-Studio-Portable.zip` — no-install portable edition
+
+            ## macOS
+            - **Installer:** `KotaPro-Studio.pkg`
+            - **Disk Image:** `KotaPro-Studio.dmg`
+
+            ## Android
+            - **KotaPro Lite:** `KotaPro-Lite.apk` — Tablet & Mobile Lite edition
+
+            ## Projects and photos
+            KotaPro uses the native `.kdp` layered project format. `.kdp` is Photoshop-compatible, so the same file opens as a layered document in Adobe Photoshop. You can also import and export `.psd`, `.ora`, and photos.
